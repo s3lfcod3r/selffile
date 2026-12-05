@@ -3,7 +3,7 @@ import ipaddress
 import os
 
 APP_NAME = "SelfFile"
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 FILES_DIR = os.path.join(DATA_DIR, "files")

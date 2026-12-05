@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.6.1 · Dec 2026
+- 🇬🇧 Transparent, centered Self shield as app icon (Unraid) and browser tab icon (favicon) instead of the dark square.
+- 🇩🇪 Transparentes, zentriertes Self-Schild als App-Symbol (Unraid) und Tab-Symbol im Browser (Favicon) statt des dunklen Quadrats.
+
 ## 0.6.0 · Dec 2026 🔒
 - 🇬🇧 **SelfStore users are separate** from browser friends: created only on the SelfStore page, no browser login, each device gets a 256-bit key that nobody knows or can change. **Share links:** permanent option, own password (min. 6 characters) at creation and changeable later, picture previews on the download page. **Folders** can get a size limit.
 - 🇩🇪 **SelfStore-Nutzer sind getrennt** von den Browser-Freunden: nur auf der SelfStore-Seite angelegt, kein Browser-Login, jedes Gerät bekommt einen 256-Bit-Schlüssel, den niemand kennt oder ändern kann. **Teilen-Links:** Option „dauerhaft", eigenes Passwort (mind. 6 Zeichen) beim Erstellen und später änderbar, Bild-Vorschau auf der Download-Seite. **Ordner** lassen sich in der Größe begrenzen.
