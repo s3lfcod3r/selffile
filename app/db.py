@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS users (
   pw_hash TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
-  last_seen INTEGER
+  last_seen INTEGER,
+  kind TEXT NOT NULL DEFAULT 'friend'
 );
 -- Jedes per Code verbundene Geraet bekommt ein eigenes Passwort. So laesst
 -- sich ein einzelnes Geraet entfernen, ohne die anderen des Freundes zu stoeren.
@@ -88,7 +89,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE TABLE IF NOT EXISTS shares (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE
+  name TEXT NOT NULL UNIQUE,
+  quota_mb INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_shares (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -139,6 +141,17 @@ _ADMIN_COLUMNS = {
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
+    user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    if "kind" not in user_cols:
+        # 'friend' = Browser-Login + Ordner, 'store' = nur SelfStore-Geraete (kein Browser-Login).
+        conn.execute("ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'friend'")
+        # Bisher per Code angelegte Nutzer (haben Geraete) sind SelfStore-Nutzer.
+        conn.execute("UPDATE users SET kind = 'store' WHERE id IN (SELECT DISTINCT user_id FROM devices)")
+    # SelfStore-Nutzer haben NIE ein gueltiges Konto-Passwort (auch nach Migration).
+    conn.execute("UPDATE users SET pw_hash = '!no-login' WHERE kind = 'store' AND pw_hash != '!no-login'")
+    share_cols = {r[1] for r in conn.execute("PRAGMA table_info(shares)")}
+    if "quota_mb" not in share_cols:
+        conn.execute("ALTER TABLE shares ADD COLUMN quota_mb INTEGER NOT NULL DEFAULT 0")  # 0 = ohne Grenze
     link_cols = {r[1] for r in conn.execute("PRAGMA table_info(links)")}
     if "last_claim_at" not in link_cols:
         conn.execute("ALTER TABLE links ADD COLUMN last_claim_at INTEGER NOT NULL DEFAULT 0")
@@ -215,6 +228,11 @@ def bump_admin_epoch() -> None:
 
 # --- Freunde ---------------------------------------------------------------
 
+def all_devices_of_kind(kind: str):
+    return q("SELECT d.*, u.name AS user_name FROM devices d JOIN users u ON u.id = d.user_id "
+             "WHERE u.kind = ? ORDER BY u.name, d.created_at", (kind,))
+
+
 def count_devices() -> int:
     return q("SELECT COUNT(*) AS n FROM devices")[0]["n"]
 
@@ -223,7 +241,9 @@ def all_devices():
     return q("SELECT d.*, u.name AS user_name FROM devices d JOIN users u ON u.id = d.user_id ORDER BY u.name, d.created_at")
 
 
-def list_users():
+def list_users(kind: str | None = None):
+    if kind:
+        return q("SELECT * FROM users WHERE kind = ? ORDER BY name COLLATE NOCASE", (kind,))
     return q("SELECT * FROM users ORDER BY name COLLATE NOCASE")
 
 
@@ -237,9 +257,9 @@ def get_user_by_name(name: str):
     return rows[0] if rows else None
 
 
-def create_user(name: str, pw_hash: str) -> int:
-    return x("INSERT INTO users (name, pw_hash, created_at) VALUES (?, ?, ?)",
-             (name, pw_hash, int(time.time())))
+def create_user(name: str, pw_hash: str, kind: str = "friend") -> int:
+    return x("INSERT INTO users (name, pw_hash, created_at, kind) VALUES (?, ?, ?, ?)",
+             (name, pw_hash, int(time.time()), kind))
 
 
 def set_user_password(user_id: int, pw_hash: str) -> None:
@@ -309,6 +329,10 @@ def get_link_by_token(token: str):
     return rows[0] if rows else None
 
 
+def set_link_password(link_id: int, pw_hash: str, pw_sealed: str) -> None:
+    x("UPDATE links SET pw_hash = ?, pw_sealed = ?, failures = 0 WHERE id = ?", (pw_hash, pw_sealed, link_id))
+
+
 def delete_link(link_id: int) -> None:
     x("DELETE FROM links WHERE id = ?", (link_id,))
 
@@ -345,8 +369,23 @@ def grant_add_served(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
         return cur.rowcount == 1
 
 
+PREVIEW_OFFSET = 1_000_000  # eigener Zaehler fuer Vorschauen in grant_files
+
+
+def grant_preview(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
+    """Vorschau-Bytes pro Freischaltung und Bild begrenzen (ein paar Mal ansehen
+    ja, beliebig oft herunterladen nein)."""
+    with _lock:
+        c = connect()
+        c.execute("INSERT OR IGNORE INTO grant_files (nonce, idx, served) VALUES (?, ?, 0)",
+                  (nonce, idx + PREVIEW_OFFSET))
+        cur = c.execute("UPDATE grant_files SET served = served + ? WHERE nonce = ? AND idx = ? AND served + ? <= ?",
+                        (nbytes, nonce, idx + PREVIEW_OFFSET, nbytes, cap))
+        return cur.rowcount == 1
+
+
 def grant_has_files(nonce: str) -> bool:
-    return bool(q("SELECT 1 FROM grant_files WHERE nonce = ? LIMIT 1", (nonce,)))
+    return bool(q("SELECT 1 FROM grant_files WHERE nonce = ? AND idx < ? LIMIT 1", (nonce, PREVIEW_OFFSET)))
 
 
 # --- Einstellungen + Aktivitaet --------------------------------------------
@@ -435,8 +474,12 @@ def get_share(name: str):
     return rows[0] if rows else None
 
 
-def create_share(name: str) -> int:
-    return x("INSERT INTO shares (name) VALUES (?)", (name,))
+def create_share(name: str, quota_mb: int = 0) -> int:
+    return x("INSERT INTO shares (name, quota_mb) VALUES (?, ?)", (name, quota_mb))
+
+
+def set_share_quota(share_id: int, quota_mb: int) -> None:
+    x("UPDATE shares SET quota_mb = ? WHERE id = ?", (quota_mb, share_id))
 
 
 def delete_share(share_id: int) -> None:

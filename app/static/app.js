@@ -116,6 +116,10 @@ document.addEventListener("DOMContentLoaded", function () {
       xhr.send(new FormData(form));
     });
   });
+  // Belegungsbalken (Breite per JS, da die CSP keine Inline-Styles erlaubt)
+  document.querySelectorAll(".usage-bar[data-pct]").forEach(function (b) {
+    b.style.width = Math.max(2, Math.min(100, +b.getAttribute("data-pct"))) + "%";
+  });
   // Schnellwahl-Knoepfe (Einstellungen)
   document.querySelectorAll("[data-setval]").forEach(function (b) {
     b.addEventListener("click", function () {

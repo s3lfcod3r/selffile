@@ -3,7 +3,7 @@
 {% block body %}
 {% include "_topbar.html" %}
 <main class="wrap page">
-  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+  {% if msg %}<div class="notice {{ 'bad' if 'err' in msg or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
 
   {% if new_password %}
   <div class="notice ok secret">
@@ -19,6 +19,7 @@
   <section class="hero hero-compact">
     <h1>{{ t('nav.friends') }}</h1>
     <p>{{ t('friends.intro') }}</p>
+    <p class="hint">{{ t('friends.store_hint') }} <a href="/selfstore">→ SelfStore</a></p>
   </section>
 
   <section class="panel-card block">
@@ -63,25 +64,6 @@
         {% else %}<span class="dim small">{{ t('adm.no_folders') }}</span>{% endfor %}
         {% if shares %}<button class="btn btn-small" type="submit">{{ t('adm.save') }}</button>{% endif %}
       </form>
-
-      <div class="lc-row">
-        <span class="label">{{ t('adm.devices') }}</span>
-        {% if u.devices %}
-        <ul class="devices">
-          {% for d in u.devices %}
-          <li>
-            <span>📱 {{ d.label }}</span>
-            <span class="mono dim small">{{ fmt_time(d.last_seen) or t('adm.never') }}</span>
-            <form method="post" action="/devices/{{ d.id }}/delete">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" name="back" value="/friends">
-              <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}" title="{{ t('adm.delete') }}">✕</button>
-            </form>
-          </li>
-          {% endfor %}
-        </ul>
-        {% else %}<span class="dim small">{{ t('friends.no_devices') }} <a href="/selfstore">→</a></span>{% endif %}
-      </div>
 
       <footer class="lc-foot">
         <form method="post" action="/friends/{{ u.row.id }}/password">

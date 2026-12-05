@@ -83,6 +83,15 @@ def generate_password() -> str:
 
 MIN_PASSWORD_LEN = 12
 
+# Konto-"Passwort" fuer SelfStore-Nutzer: kein gueltiger Hash -> nie anmeldbar.
+NO_LOGIN = "!no-login"
+
+
+def generate_device_secret() -> str:
+    """256 Bit Zufall (43 Zeichen) - praktisch unknackbar. Niemand sieht oder
+    tippt es: SelfFile erzeugt es, die SelfStore-App speichert es verschluesselt."""
+    return secrets.token_urlsafe(32)
+
 
 # --- Sitzungen (signierte Cookies) -----------------------------------------
 

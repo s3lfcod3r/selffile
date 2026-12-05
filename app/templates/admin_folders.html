@@ -3,7 +3,7 @@
 {% block body %}
 {% include "_topbar.html" %}
 <main class="wrap page">
-  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+  {% if msg %}<div class="notice {{ 'bad' if 'err' in msg or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
 
   <section class="hero hero-compact">
     <h1>{{ t('nav.folders') }}</h1>
@@ -15,9 +15,12 @@
     <form method="post" action="/folders" class="form-row">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input class="field" name="name" placeholder="{{ t('folders.name_ph') }}" pattern="[a-z0-9][a-z0-9\-]{0,39}" required aria-label="{{ t('adm.new_folder') }}">
+      <label class="chk">{{ t('folders.quota') }}
+        <input class="field mono num-field" type="number" name="quota_mb" min="0" max="9999999" step="1" value="0" aria-label="{{ t('folders.quota') }}"> <span class="mono dim">MB</span>
+      </label>
       <button class="btn btn-primary" type="submit">{{ t('adm.create') }}</button>
     </form>
-    <p class="hint">{{ t('adm.folder_rule') }}</p>
+    <p class="hint">{{ t('adm.folder_rule') }} {{ t('folders.quota_hint') }}</p>
   </section>
 
   {% if shares %}
@@ -29,7 +32,8 @@
         <span class="fc-name mono">{{ s.row.name }}</span>
         {% if s.has_catalog %}<span class="pill ok">SelfStore</span>{% endif %}
       </div>
-      <div class="dim small mono">{{ s.count }} {{ t('adm.files') }} · {{ fmt_size(s.bytes) }}</div>
+      <div class="dim small mono">{{ s.count }} {{ t('adm.files') }} · {{ fmt_size(s.bytes) }}{% if s.quota %} / {{ fmt_size(s.quota) }}{% endif %}</div>
+      {% if s.quota %}<div class="usage {{ 'full' if s.pct >= 90 }}"><div class="usage-bar" data-pct="{{ s.pct }}"></div></div>{% endif %}
       <div class="small fc-who">
         {% if s.friends %}👤 {{ s.friends | join(', ') }}{% else %}<span class="dim">{{ t('folders.nobody') }}</span>{% endif %}
       </div>

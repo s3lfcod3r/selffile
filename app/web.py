@@ -176,6 +176,7 @@ def render(request: Request, name: str, ctx: dict | None = None, status: int = 2
         "version": config.VERSION,
         "fmt_size": fmt_size,
         "fmt_time": fmt_time,
+        "forever": 253402300799,
     }
     data.update(ctx or {})
     return templates.TemplateResponse(request, name, data, status_code=status)

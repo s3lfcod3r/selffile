@@ -30,7 +30,7 @@
         <div class="stack">
           <label class="label" for="lv">{{ t('links.valid') }}</label>
           <select class="field" id="lv" name="valid">
-            {% for v in ['1h', '1d', '7d', '30d'] %}
+            {% for v in ['1h', '1d', '7d', '30d', 'inf'] %}
             <option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>
             {% endfor %}
           </select>
@@ -43,9 +43,13 @@
             {% endfor %}
           </select>
         </div>
-        <div class="stack wide-col">
+        <div class="stack">
           <label class="label" for="ln">{{ t('links.note') }}</label>
           <input class="field" id="ln" name="note" maxlength="80" placeholder="{{ t('links.note_ph') }}">
+        </div>
+        <div class="stack">
+          <label class="label" for="lp">{{ t('links.own_pw') }}</label>
+          <input class="field mono" id="lp" name="password" minlength="6" maxlength="128" autocomplete="off" placeholder="{{ t('links.own_pw_ph') }}">
         </div>
         <div class="wide-col">
           <span class="step-label"><span class="step-n">3</span> {{ t('links.step3') }}</span>
@@ -71,7 +75,7 @@
         </div>
         <div class="lc-chips">
           {% if not l.usable %}<span class="pill none">{{ t('links.ended') }}</span>{% endif %}
-          <span class="chip mono" title="{{ t('links.expires') }}">⏱ {{ fmt_time(l.row.expires_at) }}</span>
+          <span class="chip mono" title="{{ t('links.expires') }}">⏱ {{ t('links.forever') if l.row.expires_at >= forever else fmt_time(l.row.expires_at) }}</span>
           <span class="chip mono" title="{{ t('links.downloads') }}">⬇ {{ l.row.downloads }} / {{ l.row.max_downloads if l.row.max_downloads else '∞' }}</span>
         </div>
       </header>
@@ -98,6 +102,15 @@
         <span class="dim small">{{ t('links.pw_gone') }}</span>
         {% endif %}
       </div>
+      <details class="lc-change">
+        <summary class="small">{{ t('links.change_pw') }}</summary>
+        <form method="post" action="/links/{{ l.row.id }}/password" class="form-row top-gap">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input class="field mono" name="password" minlength="6" maxlength="128" autocomplete="off" placeholder="{{ t('links.own_pw_ph') }}" aria-label="{{ t('links.change_pw') }}">
+          <button class="btn btn-small" type="submit">{{ t('adm.save') }}</button>
+        </form>
+        <p class="hint">{{ t('links.change_pw_hint') }}</p>
+      </details>
       {% endif %}
 
       <footer class="lc-foot">

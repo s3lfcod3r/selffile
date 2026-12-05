@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.6.0 · Dec 2026 🔒
+- 🇬🇧 **SelfStore users are separate** from browser friends: created only on the SelfStore page, no browser login, each device gets a 256-bit key that nobody knows or can change. **Share links:** permanent option, own password (min. 6 characters) at creation and changeable later, picture previews on the download page. **Folders** can get a size limit.
+- 🇩🇪 **SelfStore-Nutzer sind getrennt** von den Browser-Freunden: nur auf der SelfStore-Seite angelegt, kein Browser-Login, jedes Gerät bekommt einen 256-Bit-Schlüssel, den niemand kennt oder ändern kann. **Teilen-Links:** Option „dauerhaft", eigenes Passwort (mind. 6 Zeichen) beim Erstellen und später änderbar, Bild-Vorschau auf der Download-Seite. **Ordner** lassen sich in der Größe begrenzen.
+
 ## 0.5.0 · Dec 2026 🔒
 - 🇬🇧 **Simpler admin:** overview dashboard (numbers, storage, to-dos, quick actions, recent activity) and one menu entry per area – Overview, Folders, Friends, Share links, SelfStore – with short hint texts everywhere. **Share links with up to 20 files**, download one by one or all as ZIP, upload progress bar and drag & drop. **Settings page** for the upload limit and link defaults. **Lighter:** Starlette instead of FastAPI, libraries loaded on demand, fewer threads – about 40 MB RAM. Security: resuming a download can no longer be used to fetch a one-time link again.
 - 🇩🇪 **Einfachere Verwaltung:** Übersicht mit Statistik (Zahlen, Speicher, To-dos, Schnellaktionen, letzte Aktivität) und ein Menüpunkt pro Bereich – Übersicht, Ordner, Freunde, Teilen-Links, SelfStore – überall mit kurzen Hinweistexten. **Teilen-Links mit bis zu 20 Dateien**, einzeln oder alle als ZIP laden, Fortschrittsbalken und Drag & Drop beim Hochladen. **Einstellungsseite** für Upload-Grenze und Link-Vorgaben. **Sparsamer:** Starlette statt FastAPI, Bibliotheken erst bei Bedarf, weniger Threads – rund 40 MB RAM. Sicherheit: Über das Fortsetzen eines Downloads lässt sich ein Einmal-Link nicht mehr erneut laden.

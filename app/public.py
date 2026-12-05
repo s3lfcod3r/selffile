@@ -56,7 +56,8 @@ class AuthResult:
 def _credential_ok(user, pw: str) -> tuple[str, int | None] | None:
     """Passwort gegen das Konto-Passwort und die Geraete-Passwoerter pruefen.
     Liefert (passender Hash, Geraete-ID oder None)."""
-    if security.verify_password_limited(pw, user["pw_hash"]):
+    # SelfStore-Nutzer: nur Geraeteschluessel, nie ein Konto-Passwort.
+    if user["kind"] != "store" and security.verify_password_limited(pw, user["pw_hash"]):
         return user["pw_hash"], None
     for dev in db.list_devices(user["id"]):
         if security.is_fast_hash(dev["pw_hash"]):
@@ -120,7 +121,8 @@ def authenticate(request: Request) -> AuthResult:
     sess = security.read_session(request.cookies.get(COOKIE), "user")
     if sess:
         user = db.get_user(sess[0])
-        if user and user["enabled"] and security.session_matches(sess[1], user["pw_hash"]):
+        if (user and user["enabled"] and user["kind"] == "friend"
+                and security.session_matches(sess[1], user["pw_hash"])):
             _touch(user["id"])
             return AuthResult(user=user)
     return AuthResult()
@@ -187,6 +189,9 @@ def create_app() -> App:
         if not security.try_attempt(ip):
             return web.render(request, "login.html", {"error": "login.locked"}, status=429)
         user = db.get_user_by_name(username.strip())
+        # SelfStore-Nutzer koennen sich nie im Browser anmelden - nur ihre Geraete.
+        if user and user["kind"] == "store":
+            user = None
         ok = await run_in_threadpool(
             lambda: bool(user) and security.verify_password_limited(password, user["pw_hash"]))
         if ok and user["enabled"]:
@@ -222,6 +227,8 @@ def create_app() -> App:
 
     def _ready_ctx(link, token):
         files = [dict(f) for f in db.link_files(link["id"])]
+        for f in files:
+            f["preview"] = bool(_preview_type(f["name"])) and f["size"] <= PREVIEW_MAX
         left = (link["max_downloads"] - link["downloads"]) if link["max_downloads"] else None
         return {"state": "ready", "token": token, "files": files, "total": sum(f["size"] for f in files),
                 "expires": link["expires_at"], "left": left}
@@ -244,7 +251,7 @@ def create_app() -> App:
         if not security.try_attempt(ip):
             return web.render(request, "link_page.html", {"state": "ask", "token": token,
                                                           "error": "login.locked"}, status=429)
-        if not links.check_password(link, password):
+        if not await run_in_threadpool(links.check_password, link, password):
             db.note_link_failure(link["id"])
             return web.render(request, "link_page.html", {"state": "ask", "token": token,
                                                           "error": "login.error"}, status=403)
@@ -305,6 +312,28 @@ def create_app() -> App:
         return FileResponse(path, media_type=ctype, filename=meta["name"], content_disposition_type="attachment",
                             headers={"Cache-Control": "private, no-store"})
 
+    @app.get("/s/{token}/p/{idx}")
+    def link_preview(request, token, idx):
+        """Bild-Vorschau auf der Link-Seite. Nur echte Rasterbilder (kein SVG),
+        nur mit gueltiger Freischaltung; der erste Abruf zaehlt als der Download
+        dieser Freischaltung - Ansehen ist ja schon Herunterladen."""
+        g = _session(request, token)
+        n = _small_int(idx)
+        if not g or n is None:
+            return Response(status_code=404)
+        link, nonce = g
+        meta = next((f for f in db.link_files(link["id"]) if f["idx"] == n), None)
+        path = links.file_path(link["id"], n) if meta else None
+        ctype = _preview_type(meta["name"]) if meta else None
+        if (not meta or not ctype or meta["size"] > PREVIEW_MAX or not os.path.isfile(path)
+                or request.headers.get("range")
+                or not _claim(link, nonce)
+                or not db.grant_preview(nonce, n, meta["size"], meta["size"] * PREVIEW_VIEWS)):
+            return Response(status_code=404)
+        return FileResponse(path, media_type=ctype, filename=meta["name"], content_disposition_type="inline",
+                            headers={"Cache-Control": "private, no-store",
+                                     "Content-Security-Policy": "default-src 'none'; sandbox"})
+
     @app.get("/s/{token}/zip")
     def link_zip(request, token):
         g = _session(request, token)
@@ -352,6 +381,16 @@ def create_app() -> App:
 
     app.add_exception_handler(404, not_found)
     return app
+
+
+PREVIEW_MAX = 25 * 1024 * 1024  # groessere Bilder nur als Download
+PREVIEW_VIEWS = 3  # so oft darf ein Bild pro Freischaltung als Vorschau geladen werden
+_PREVIEW_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+                  ".gif": "image/gif", ".avif": "image/avif"}
+
+
+def _preview_type(name: str):
+    return _PREVIEW_TYPES.get(os.path.splitext(name)[1].lower())
 
 
 def _small_int(value: str, digits: int = 6):

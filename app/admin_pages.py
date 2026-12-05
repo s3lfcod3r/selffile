@@ -40,15 +40,22 @@ def _shares_overview():
     users = db.list_users()
     for s in db.list_shares():
         files = web.list_files(s["name"])
-        out.append({"row": s, "count": len(files), "bytes": sum(f["size"] for f in files),
+        used = sum(f["size"] for f in files)
+        quota = s["quota_mb"] * 1024 * 1024
+        out.append({"row": s, "count": len(files), "bytes": used, "quota": quota,
+                    "pct": min(100, round(100 * used / quota)) if quota else None,
                     "has_catalog": _has_catalog(s["name"]),
                     "friends": [u["name"] for u in users if s["id"] in db.user_share_ids(u["id"])]})
     return out
 
 
 def _friends():
-    return [{"row": u, "share_ids": db.user_share_ids(u["id"]), "devices": db.list_devices(u["id"])}
-            for u in db.list_users()]
+    return [{"row": u, "share_ids": db.user_share_ids(u["id"])} for u in db.list_users("friend")]
+
+
+def _quota(form) -> int:
+    v = str(form.get("quota_mb", "") or "0").strip()
+    return int(v) if v.isascii() and v.isdigit() and len(v) <= 7 else 0
 
 
 async def _save_uploads(items, target_dir: str, name_for, limit_bytes: int):
@@ -94,6 +101,15 @@ def _id(value) -> int | None:
     return int(v) if v.isascii() and v.isdigit() and len(v) <= 9 else None
 
 
+LINK_PW_MIN = 6
+
+
+def _link_pw_ok(pw: str) -> bool:
+    """Eigenes Link-Passwort: mind. 6 Zeichen, druckbar. Raten bleibt trotzdem
+    aussichtslos: 10 Fehlversuche je Adresse sperren, 20 verbrennen den Link."""
+    return LINK_PW_MIN <= len(pw) <= 128 and pw.isprintable()
+
+
 def _length_ok(request) -> bool:
     length = request.headers.get("content-length")
     return bool(length and length.isascii() and length.isdigit())
@@ -104,7 +120,7 @@ def _length_ok(request) -> bool:
 def dashboard(request):
     now = int(time.time())
     shares = _shares_overview()
-    friends = db.list_users()
+    friends = db.list_users("friend")
     all_links = db.list_links()
     active_links = [l for l in all_links if links.is_usable(l)]
     link_files, link_bytes = _dir_size(links.links_dir())
@@ -121,7 +137,7 @@ def dashboard(request):
         todo.append(("dash.todo_url", None))
     if not shares:
         todo.append(("dash.todo_folder", "/folders"))
-    if not friends:
+    if not friends and not db.list_users("store"):
         todo.append(("dash.todo_friend", "/friends"))
     c = ctx(request, "home")
     c.update({
@@ -129,6 +145,7 @@ def dashboard(request):
             "friends": len(friends),
             "friends_blocked": sum(1 for u in friends if not u["enabled"]),
             "devices": db.count_devices(),
+            "store_users": len(db.list_users("store")),
             "folders": len(shares),
             "files": sum(s["count"] for s in shares),
             "files_bytes": sum(s["bytes"] for s in shares),
@@ -170,7 +187,7 @@ def register(app) -> None:
         if not db.SHARE_RE.match(name):
             return back("/folders", "adm.err_name")
         try:
-            db.create_share(name)
+            db.create_share(name, _quota(form))
         except sqlite3.IntegrityError:
             return back("/folders", "adm.err_exists")
         os.makedirs(security.share_dir(name), exist_ok=True)
@@ -189,11 +206,26 @@ def register(app) -> None:
             return back("/folders")
         files = web.list_files(name)
         c = ctx(request, "folders")
-        c.update({"share": share, "files": files, "total": sum(f["size"] for f in files),
+        total = sum(f["size"] for f in files)
+        quota = share["quota_mb"] * 1024 * 1024
+        c.update({"share": share, "files": files, "total": total, "quota": quota,
+                  "pct": min(100, round(100 * total / quota)) if quota else None,
                   "has_catalog": any(f["name"] == "catalog.json" for f in files),
                   "max_mb": links.max_upload_mb(),
                   "friends": [u["name"] for u in db.list_users() if share["id"] in db.user_share_ids(u["id"])]})
         return web.render(request, "admin_folder.html", c)
+
+    @app.post("/folders/{name}/quota")
+    async def folder_quota(request, name):
+        if not guard(request):
+            return back("/")
+        form, err = await read_form(request, f"/folders/{name}")
+        if err:
+            return err
+        share = _share_or_none(name)
+        if share:
+            db.set_share_quota(share["id"], _quota(form))
+        return back(f"/folders/{name}", "adm.saved")
 
     @app.post("/folders/{name}/delete")
     async def delete_folder(request, name):
@@ -223,9 +255,19 @@ def register(app) -> None:
         if err:
             return err
         items = [i for i in form.getlist("files") if hasattr(i, "filename")]
+        limit = links.max_upload_mb() * 1024 * 1024
+        quota_err = None
+        if share["quota_mb"]:
+            # Ordner-Grenze: nur noch so viel, wie in den Ordner passt.
+            room = share["quota_mb"] * 1024 * 1024 - sum(f["size"] for f in web.list_files(name))
+            if room <= 0:
+                return back(f"/folders/{name}", "folders.err_quota")
+            if room < limit:
+                limit, quota_err = room, "folders.err_quota"
         saved, error = await _save_uploads(
-            items, security.share_dir(name), lambda _i, fname: security.file_path(name, fname),
-            links.max_upload_mb() * 1024 * 1024)
+            items, security.share_dir(name), lambda _i, fname: security.file_path(name, fname), limit)
+        if error == "adm.err_too_big" and quota_err:
+            error = quota_err
         for fname, _size in saved:
             db.log_event("file_uploaded", f"{name}/{fname}")
         return back(f"/folders/{name}", error or "adm.done")
@@ -317,7 +359,7 @@ def register(app) -> None:
             db.set_user_enabled(user["id"], not user["enabled"])
             security.basic_cache_clear()
             db.log_event("friend_blocked" if user["enabled"] else "friend_unblocked", user["name"])
-        return back("/friends", "adm.done")
+        return back("/selfstore" if user and user["kind"] == "store" else "/friends", "adm.done")
 
     @app.post("/friends/{user_id}/password")
     async def friend_password(request, user_id):
@@ -327,7 +369,7 @@ def register(app) -> None:
         if err:
             return err
         user = _user_or_none(user_id)
-        if not user:
+        if not user or user["kind"] != "friend":
             return back("/friends")
         pw = security.generate_password()
         db.set_user_password(user["id"], await run_in_threadpool(security.hash_password_limited, pw))
@@ -347,7 +389,7 @@ def register(app) -> None:
             db.delete_user(user["id"])
             security.basic_cache_clear()
             db.log_event("friend_deleted", user["name"])
-        return back("/friends", "adm.done")
+        return back("/selfstore" if user and user["kind"] == "store" else "/friends", "adm.done")
 
     # --- SelfStore: Geraete per Code verbinden --------------------------------
 
@@ -357,8 +399,11 @@ def register(app) -> None:
             return back("/")
         c = ctx(request, "selfstore")
         shares = _shares_overview()
+        store_users = [{"row": u, "devices": db.list_devices(u["id"]),
+                        "shares": [s["row"]["name"] for s in shares if s["row"]["id"] in db.user_share_ids(u["id"])]}
+                       for u in db.list_users("store")]
         c.update({"shares": shares, "catalog_shares": [s for s in shares if s["has_catalog"]],
-                  "users": db.list_users(), "devices": db.all_devices(), "max_devices": MAX_DEVICES})
+                  "store_users": store_users, "max_devices": MAX_DEVICES})
         return web.render(request, "admin_selfstore.html", c)
 
     @app.post("/pair")
@@ -386,19 +431,19 @@ def register(app) -> None:
                 return back("/selfstore", "adm.err_name")
             if db.get_user_by_name(name):
                 return back("/selfstore", "adm.err_exists")
-            acc_hash = await run_in_threadpool(security.hash_password_limited, security.generate_password())
             try:
-                created_user = db.create_user(name, acc_hash)
+                # Kein Browser-Login: Konto-Passwort ist absichtlich ungueltig.
+                created_user = db.create_user(name, security.NO_LOGIN, kind="store")
             except sqlite3.IntegrityError:
                 return back("/selfstore", "adm.err_exists")
             user = db.get_user(created_user)
         else:
             user = _user_or_none(friend)
-            if not user:
+            if not user or user["kind"] != "store":
                 return back("/selfstore", "adm.err_name")
             if len(db.list_devices(user["id"])) >= MAX_DEVICES:
                 return back("/selfstore", "pair.err_devices")
-        dev_pw = security.generate_password()
+        dev_pw = security.generate_device_secret()
         dev_id = db.create_device(user["id"], label, security.hash_device_secret(dev_pw))
         payload = {"url": f"{config.PUBLIC_URL}/{share['name']}/catalog.json",
                    "user": user["name"], "pw": dev_pw, "label": f"{config.APP_NAME} · {share['name']}"}
@@ -463,13 +508,20 @@ def register(app) -> None:
             return back("/links", "links.err_file")
         if len(items) > links.MAX_FILES:
             return back("/links", "links.err_count")
-        seconds = links.VALIDITY.get(str(form.get("valid", "")), links.VALIDITY[links.default_valid()])
+        valid = str(form.get("valid", ""))
+        valid = valid if valid in links.VALIDITY else links.default_valid()
         max_dl = links.MAX_DL.get(str(form.get("max", "")), links.MAX_DL[links.default_max()])
         note = str(form.get("note", "")).strip()[:80]
-        password = security.generate_password()
+        own = str(form.get("password", "")).strip()
+        if own and not _link_pw_ok(own):
+            return back("/links", "links.err_pw")
+        password = own or security.generate_password()
+        # Eigene (merkbare) Passwoerter langsam hashen, Zufallspasswoerter schnell.
+        pw_hash = (await run_in_threadpool(security.hash_password_limited, password) if own
+                   else security.hash_device_secret(password))
         token = links.new_token()
-        link_id = db.create_link(token, "", 0, security.hash_device_secret(password), note,
-                                 int(time.time()) + seconds, max_dl, security.seal(password))
+        link_id = db.create_link(token, "", 0, pw_hash, note,
+                                 links.expires_for(valid, int(time.time())), max_dl, security.seal(password))
         target = links.link_dir(link_id)
         saved, error = await _save_uploads(items, target, lambda i, _f: links.file_path(link_id, i),
                                            links.max_upload_mb() * 1024 * 1024)
@@ -482,6 +534,27 @@ def register(app) -> None:
         db.set_link_meta(link_id, title, sum(sz for _n, sz in saved))
         db.log_event("link_created", note or title)
         return back("/links", f"links.ok&new={link_id}")
+
+    @app.post("/links/{link_id}/password")
+    async def link_password(request, link_id):
+        if not guard(request):
+            return back("/")
+        form, err = await read_form(request, "/links")
+        if err:
+            return err
+        link = db.get_link(_id(link_id)) if _id(link_id) is not None else None
+        if not link:
+            return back("/links")
+        own = str(form.get("password", "")).strip()
+        if own and not _link_pw_ok(own):
+            return back("/links", "links.err_pw")
+        pw = own or security.generate_password()
+        pw_hash = (await run_in_threadpool(security.hash_password_limited, pw) if own
+                   else security.hash_device_secret(pw))
+        # Neues Passwort: alte Freischaltungen (Cookies) werden damit ungueltig.
+        db.set_link_password(link["id"], pw_hash, security.seal(pw))
+        db.log_event("link_password", link["note"] or link["filename"])
+        return back("/links", f"links.pw_changed&new={link['id']}")
 
     @app.post("/links/{link_id}/delete")
     async def link_delete(request, link_id):

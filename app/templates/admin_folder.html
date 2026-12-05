@@ -4,12 +4,12 @@
 {% include "_topbar.html" %}
 <main class="wrap page">
   <p><a href="/folders">← {{ t('nav.folders') }}</a></p>
-  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+  {% if msg %}<div class="notice {{ 'bad' if 'err' in msg or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
 
   <section class="hero hero-compact">
     <span class="label">{{ t('nav.folders') }}</span>
     <h1 class="mono">📁 {{ share.name }}</h1>
-    <p class="dim">{{ files | length }} {{ t('adm.files') }} · {{ fmt_size(total) }} ·
+    <p class="dim">{{ files | length }} {{ t('adm.files') }} · {{ fmt_size(total) }}{% if quota %} / {{ fmt_size(quota) }}{% endif %} ·
       {% if friends %}👤 {{ friends | join(', ') }}{% else %}{{ t('folders.nobody') }} – <a href="/friends">{{ t('folders.give_access') }}</a>{% endif %}</p>
   </section>
 
@@ -23,6 +23,17 @@
     <p class="hint">{{ t('folders.catalog_hint') }}</p>
   </section>
   {% endif %}
+
+  <section class="panel-card block">
+    <form method="post" action="/folders/{{ share.name }}/quota" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="label" for="qm">{{ t('folders.quota') }}</label>
+      <input class="field mono num-field" id="qm" type="number" name="quota_mb" min="0" max="9999999" step="1" value="{{ share.quota_mb }}"> <span class="mono dim">MB</span>
+      <button class="btn btn-small" type="submit">{{ t('adm.save') }}</button>
+      <span class="hint">{{ t('folders.quota_hint') }}</span>
+    </form>
+    {% if quota %}<div class="usage {{ 'full' if pct >= 90 }}"><div class="usage-bar" data-pct="{{ pct }}"></div></div>{% endif %}
+  </section>
 
   <section class="panel-card block">
     <form method="post" action="/folders/{{ share.name }}/upload" enctype="multipart/form-data" data-upload>

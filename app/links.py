@@ -14,7 +14,13 @@ import time
 
 from . import config, db, security
 
-VALIDITY = {"1h": 3600, "1d": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
+VALIDITY = {"1h": 3600, "1d": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "inf": None}
+FOREVER = 253402300799  # 31.12.9999 - "dauerhaft, bis du ihn zurueckziehst"
+
+
+def expires_for(valid_key: str, now: int) -> int:
+    seconds = VALIDITY.get(valid_key, VALIDITY["7d"])
+    return FOREVER if seconds is None else now + seconds
 MAX_DL = {"1": 1, "5": 5, "0": 0}  # 0 = unbegrenzt bis zum Ablauf
 LINK_FAIL_LIMIT = 20  # so viele falsche Passwoerter, dann ist der Link verbrannt
 GRANT_MAX_AGE = 60 * 60     # eine Freischaltung erlaubt 1 Stunde lang Fortsetzen
@@ -122,7 +128,8 @@ def new_grant(link_id: int) -> str:
 
 
 def check_password(link, password: str) -> bool:
-    return security.verify_password(password, link["pw_hash"])
+    # Zufallspasswoerter: schneller Hash; eigene Passwoerter: PBKDF2 (begrenzt parallel).
+    return security.verify_password_limited(password, link["pw_hash"])
 
 
 def max_upload_mb() -> int:

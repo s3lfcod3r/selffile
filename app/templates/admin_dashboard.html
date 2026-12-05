@@ -3,7 +3,7 @@
 {% block body %}
 {% include "_topbar.html" %}
 <main class="wrap page">
-  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+  {% if msg %}<div class="notice {{ 'bad' if 'err' in msg or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
 
   <section class="hero hero-compact">
     <h1>{{ t('dash.hello', name=admin_name) }}</h1>

@@ -6,7 +6,7 @@
 *Ein kleiner, gehärteter Datei-Server zum Teilen mit Freunden — ein Login pro Freund, Teilen-Links, die sich selbst löschen.*
 
 [![Build](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml)
-![Version](https://img.shields.io/badge/version-0.5.0-33A78C)
+![Version](https://img.shields.io/badge/version-0.6.0-33A78C)
 ![License](https://img.shields.io/badge/license-MIT-8A9CAA)
 ![Backend](https://img.shields.io/badge/backend-Starlette-1F7763)
 ![Web](https://img.shields.io/badge/web-Jinja2%20%2B%20vanilla%20JS-43D3AD)
@@ -43,18 +43,20 @@ Part of the **Self** family (SelfStore, SelfMailer, SelfDashboard …) — same 
 - One menu entry per job: **Overview · Folders · Friends · Share links · SelfStore**, settings behind the gear — every page explains itself in a short hint text.
 
 **📁 Folders & friends**
-- **Folders** with files you upload in the admin page (several at once, with progress bar).
+- **Folders** with files you upload in the admin page (several at once, with progress bar), each with an optional **size limit**.
 - **One login per friend** — each friend sees only the folders you tick; block, reset or delete a single friend without bothering the others.
 - Friends sign in on the public page and **download** — nothing else is possible there.
 
 **🔗 Share links**
-- **Link + password** for **up to 20 files**, valid **1 hour to 30 days**, **once, 5× or unlimited** downloads; the recipient downloads single files or **all as one ZIP**.
+- **Link + password** for **up to 20 files**, valid **1 hour to 30 days or permanently**, **once, 5× or unlimited** downloads; the recipient downloads single files or **all as one ZIP**, and **sees pictures as previews** right on the page.
+- Strong random password by default — or **your own** (min. 6 characters), changeable any time.
 - **Upload limit and link defaults** are set in the admin page (Settings), not only via environment variables.
 - Expired or used-up links **delete their file automatically**; revoke any link at any time.
 
 **📲 SelfStore source**
 - A folder with a `catalog.json` and APKs works as a **private SelfStore source**.
-- **Connect a device by code:** your friend shows a code in SelfStore, you type it into the admin page — the device gets its own password, end-to-end encrypted.
+- **Connect a device by code:** your friend shows a code in SelfStore, you type it into the admin page — the device gets its own **256-bit key**, end-to-end encrypted.
+- **SelfStore users are separate:** they are created only on the SelfStore page and can never sign in anywhere else (no browser login, no password to change).
 
 **🔐 Security & platform**
 - **Two doors:** the public port only serves files, the admin port stays on your home network / VPN.
@@ -159,7 +161,7 @@ docker start selffile
 ### 🛡️ Security
 
 - The public port has **no** route to upload, change or delete anything; the admin page answers only on IP addresses (DNS-rebinding guard) and uses CSRF tokens.
-- Passwords: PBKDF2 (accounts), salted SHA-256 for machine-generated secrets (~80 bit); TOTP with replay protection and an account-wide limit of 5 wrong codes per 15 min.
+- Passwords: PBKDF2 (accounts), salted SHA-256 for machine-generated secrets (device keys 256 bit, random link passwords ~80 bit); TOTP with replay protection and an account-wide limit of 5 wrong codes per 15 min.
 - **Lockout** per IP (IPv6 per /64); attempts are counted **before** checking, so parallel requests cannot outrun it; request bodies are size-limited.
 - Share links: 128-bit tokens, one counted download per unlock, no path escape (files are stored as `<id>/file`), HTML/SVG only served as download, strict CSP.
 - Container: Chainguard base pinned by digest, all Python packages locked, `--read-only`, `cap-drop ALL`, `no-new-privileges`, memory and PID limits.
@@ -203,6 +205,7 @@ python -m pytest -q
 - [x] Share links with password, expiry, download limit and auto-delete
 - [x] Several files in one share link (ZIP on download)
 - [x] Overview dashboard, one menu per area, settings page
+- [x] Separate SelfStore users with 256-bit device keys, permanent links, own link passwords, picture previews, folder size limits
 - [ ] Optional e-mail notification when a link was downloaded
 
 <p align="right"><a href="#-english">⬆ back to top</a></p>
@@ -232,18 +235,20 @@ Teil der **Self**-Familie (SelfStore, SelfMailer, SelfDashboard …) — gleiche
 - Ein Menüpunkt pro Aufgabe: **Übersicht · Ordner · Freunde · Teilen-Links · SelfStore**, Einstellungen hinter dem Zahnrad — jede Seite erklärt sich mit einem kurzen Hinweistext selbst.
 
 **📁 Ordner & Freunde**
-- **Ordner** mit Dateien, die du in der Verwaltung hochlädst (mehrere auf einmal, mit Fortschrittsbalken).
+- **Ordner** mit Dateien, die du in der Verwaltung hochlädst (mehrere auf einmal, mit Fortschrittsbalken), jeweils mit optionaler **Größengrenze**.
 - **Ein Login pro Freund** — jeder sieht nur die Ordner, die du anhakst; einen einzelnen Freund sperren, zurücksetzen oder löschen, ohne die anderen zu stören.
 - Freunde melden sich auf der öffentlichen Seite an und **laden herunter** — mehr geht dort nicht.
 
 **🔗 Teilen-Links**
-- **Link + Passwort** für **bis zu 20 Dateien**, gültig **1 Stunde bis 30 Tage**, **1×, 5× oder unbegrenzt** herunterladbar; der Empfänger lädt einzeln oder **alles als ein ZIP**.
+- **Link + Passwort** für **bis zu 20 Dateien**, gültig **1 Stunde bis 30 Tage oder dauerhaft**, **1×, 5× oder unbegrenzt** herunterladbar; der Empfänger lädt einzeln oder **alles als ein ZIP** und **sieht Bilder direkt als Vorschau**.
+- Standardmäßig ein starkes Zufallspasswort — oder **dein eigenes** (mind. 6 Zeichen), jederzeit änderbar.
 - **Upload-Grenze und Link-Vorgaben** stellst du in der Verwaltung ein (Einstellungen), nicht nur per Umgebungsvariable.
 - Abgelaufene oder aufgebrauchte Links **löschen ihre Datei automatisch**; jeder Link lässt sich jederzeit zurückziehen.
 
 **📲 SelfStore-Quelle**
 - Ein Ordner mit `catalog.json` und APKs funktioniert als **private SelfStore-Quelle**.
-- **Gerät per Code verbinden:** Dein Freund lässt sich in SelfStore einen Code anzeigen, du tippst ihn in der Verwaltung ein — das Gerät bekommt ein eigenes Passwort, Ende-zu-Ende verschlüsselt.
+- **Gerät per Code verbinden:** Dein Freund lässt sich in SelfStore einen Code anzeigen, du tippst ihn in der Verwaltung ein — das Gerät bekommt einen eigenen **256-Bit-Schlüssel**, Ende-zu-Ende verschlüsselt.
+- **SelfStore-Nutzer sind getrennt:** Sie werden nur auf der SelfStore-Seite angelegt und können sich nirgends sonst anmelden (kein Browser-Login, kein Passwort zum Ändern).
 
 **🔐 Sicherheit & Plattform**
 - **Zwei Türen:** Der öffentliche Port liefert nur aus, der Verwaltungs-Port bleibt im Heimnetz / VPN.
@@ -348,7 +353,7 @@ docker start selffile
 ### 🛡️ Sicherheit
 
 - Der öffentliche Port hat **keinen** Weg zum Hochladen, Ändern oder Löschen; die Verwaltung antwortet nur auf IP-Adressen (Schutz gegen DNS-Rebinding) und nutzt CSRF-Token.
-- Passwörter: PBKDF2 (Konten), gesalzener SHA-256 für maschinell erzeugte Geheimnisse (~80 Bit); TOTP mit Wiederholungsschutz und kontoweit höchstens 5 falschen Codes pro 15 Min.
+- Passwörter: PBKDF2 (Konten), gesalzener SHA-256 für maschinell erzeugte Geheimnisse (Geräteschlüssel 256 Bit, zufällige Link-Passwörter ~80 Bit); TOTP mit Wiederholungsschutz und kontoweit höchstens 5 falschen Codes pro 15 Min.
 - **Sperre** pro IP (IPv6 pro /64); Versuche werden **vor** dem Prüfen gezählt, parallele Anfragen überholen sie also nicht; Anfragegröße begrenzt.
 - Teilen-Links: 128-Bit-Token, ein gezählter Download pro Freischaltung, kein Pfad-Ausbruch möglich (Dateien liegen als `<id>/file`), HTML/SVG nur als Download, strikte CSP.
 - Container: Chainguard-Basis per Digest festgelegt, alle Python-Pakete eingefroren, `--read-only`, `cap-drop ALL`, `no-new-privileges`, Speicher- und PID-Grenze.
@@ -392,6 +397,7 @@ python -m pytest -q
 - [x] Teilen-Links mit Passwort, Ablauf, Download-Grenze und Auto-Löschen
 - [x] Mehrere Dateien in einem Teilen-Link (ZIP beim Herunterladen)
 - [x] Übersicht mit Statistik, ein Menü pro Bereich, Einstellungsseite
+- [x] Getrennte SelfStore-Nutzer mit 256-Bit-Geräteschlüsseln, dauerhafte Links, eigene Link-Passwörter, Bild-Vorschau, Ordner-Größengrenzen
 - [ ] Optional Mail-Benachrichtigung, wenn ein Link heruntergeladen wurde
 
 <p align="right"><a href="#-deutsch">⬆ nach oben</a></p>

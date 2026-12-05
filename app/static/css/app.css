@@ -191,3 +191,13 @@ a.stat:hover { text-decoration: none; border-color: var(--self-teal); }
 .pub-files { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
 .pub-files li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--self-line); background: var(--self-bg-2); border-radius: var(--self-radius-sm); padding: 10px 12px; }
 .pf-info { min-width: 0; }
+
+/* --- 0.6: Belegung, Bild-Vorschau, Link-Passwort --- */
+.usage { height: 6px; border-radius: 3px; background: var(--self-bg-1); border: 1px solid var(--self-line); overflow: hidden; margin-top: 6px; }
+.usage-bar { height: 100%; width: 0; background: var(--self-teal); }
+.usage.full .usage-bar { background: var(--self-yellow); }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.thumb { display: block; aspect-ratio: 1; border-radius: var(--self-radius-sm); overflow: hidden; border: 1px solid var(--self-line); background: var(--self-bg-1); }
+.thumb:hover { border-color: var(--self-teal); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lc-change summary { cursor: pointer; color: var(--self-text-2); }

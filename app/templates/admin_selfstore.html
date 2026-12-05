@@ -29,12 +29,12 @@
         <input class="field mono code-field" id="pc" name="code" placeholder="7K2Q9XAB-4H7PNM" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
       </div>
       <div class="stack">
-        <label class="label" for="pf">{{ t('pair.friend') }}</label>
+        <label class="label" for="pf">{{ t('store.user') }}</label>
         <select class="field" id="pf" name="friend" data-newfriend>
-          <option value="new">{{ t('pair.new_friend') }}</option>
-          {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+          <option value="new">{{ t('store.user_new') }}</option>
+          {% for u in store_users %}<option value="{{ u.row.id }}">{{ u.row.name }}</option>{% endfor %}
         </select>
-        <input class="field" name="new_name" data-newname placeholder="{{ t('pair.new_name') }}" aria-label="{{ t('pair.new_name') }}" autocapitalize="none" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}">
+        <input class="field" name="new_name" data-newname placeholder="{{ t('store.user_name') }}" aria-label="{{ t('store.user_name') }}" autocapitalize="none" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}">
       </div>
       <div class="stack">
         <label class="label" for="pd">{{ t('pair.device') }}</label>
@@ -52,34 +52,58 @@
     </form>
   </section>
 
-  <section class="panel-card block">
-    <h2 class="card-h">{{ t('store.devices') }} <span class="chip mono">{{ devices | length }}</span></h2>
-    {% if devices %}
-    <div class="tablewrap">
-      <table class="list">
-        <thead><tr><th>{{ t('pair.friend') }}</th><th>{{ t('store.device') }}</th><th>{{ t('adm.last_seen') }}</th><th></th></tr></thead>
-        <tbody>
-        {% for d in devices %}
-          <tr>
-            <td class="name">👤 {{ d.user_name }}</td>
-            <td>📱 {{ d.label }}</td>
-            <td class="mono">{{ fmt_time(d.last_seen) or t('adm.never') }}</td>
-            <td class="right">
-              <form method="post" action="/devices/{{ d.id }}/delete">
-                <input type="hidden" name="csrf" value="{{ csrf }}">
-                <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}">{{ t('store.remove') }}</button>
-              </form>
-            </td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <p class="hint">{{ t('store.devices_hint', n=max_devices) }}</p>
-    {% else %}
-    <div class="empty">{{ t('store.no_devices') }}</div>
-    {% endif %}
-  </section>
+  <h2 class="section-h">{{ t('store.users') }} <span class="chip mono">{{ store_users | length }}</span></h2>
+  <p class="hint">{{ t('store.users_hint') }}</p>
+  {% if store_users %}
+  <div class="linklist block">
+    {% for u in store_users %}
+    <article class="panel-card friendcard">
+      <header class="lc-head">
+        <div class="lc-name">📲 {{ u.row.name }}
+          {% if u.row.enabled %}<span class="pill ok">{{ t('adm.active') }}</span>{% else %}<span class="pill bad">{{ t('adm.locked') }}</span>{% endif %}
+        </div>
+        <span class="dim small mono">{{ t('adm.last_seen') }}: {{ fmt_time(u.row.last_seen) or t('adm.never') }}</span>
+      </header>
+      <div class="lc-row">
+        <span class="label">{{ t('nav.folders') }}</span>
+        <span class="mono small">{{ u.shares | join(', ') or '–' }}</span>
+      </div>
+      <div class="lc-row">
+        <span class="label">{{ t('adm.devices') }}</span>
+        {% if u.devices %}
+        <ul class="devices">
+          {% for d in u.devices %}
+          <li>
+            <span>📱 {{ d.label }}</span>
+            <span class="mono dim small">{{ fmt_time(d.last_seen) or t('adm.never') }}</span>
+            <form method="post" action="/devices/{{ d.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}" title="{{ t('store.remove') }}">✕</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<span class="dim small">{{ t('store.no_devices') }}</span>{% endif %}
+      </div>
+      <footer class="lc-foot">
+        <span class="pill none" title="{{ t('store.key_hint') }}">🔑 {{ t('store.key') }}</span>
+        <span class="spacer"></span>
+        <form method="post" action="/friends/{{ u.row.id }}/toggle">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-small" type="submit">{{ t('adm.lock') if u.row.enabled else t('adm.unlock') }}</button>
+        </form>
+        <form method="post" action="/friends/{{ u.row.id }}/delete">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}">{{ t('adm.delete') }}</button>
+        </form>
+      </footer>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="hint">{{ t('store.devices_hint', n=max_devices) }}</p>
+  {% else %}
+  <div class="empty panel-card">{{ t('store.no_devices') }}</div>
+  {% endif %}
 
   <details class="panel-card block help">
     <summary class="card-h">{{ t('store.update_title') }}</summary>

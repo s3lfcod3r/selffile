@@ -26,7 +26,7 @@
       <h2 class="card-h top-gap">{{ t('set.link_defaults') }}</h2>
       <label class="label" for="lv">{{ t('links.valid') }}</label>
       <select class="field" id="lv" name="link_valid">
-        {% for v in ['1h', '1d', '7d', '30d'] %}<option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>{% endfor %}
+        {% for v in ['1h', '1d', '7d', '30d', 'inf'] %}<option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>{% endfor %}
       </select>
       <label class="label" for="lm">{{ t('links.max') }}</label>
       <select class="field" id="lm" name="link_max">

@@ -24,7 +24,7 @@ MSG_KEYS = {
     "adm.done", "adm.err_name", "adm.err_exists", "adm.err_file", "adm.err_too_big", "adm.pw_mismatch",
     "adm.pw_min", "adm.err_current", "adm.bad_request", "adm.saved",
     "pair.ok", "pair.err_code", "pair.err_send", "pair.err_folder", "pair.err_url", "pair.err_devices",
-    "links.ok", "links.err_file", "links.err_count",
+    "links.ok", "links.err_file", "links.err_count", "folders.err_quota", "links.err_pw", "links.pw_changed",
     "tfa.err_code", "tfa.enabled", "tfa.disabled",
 }
 

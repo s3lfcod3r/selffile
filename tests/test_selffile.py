@@ -862,3 +862,161 @@ def test_no_fastapi_or_pydantic_loaded():
     import sys
     import app.main  # noqa: F401
     assert "fastapi" not in sys.modules and "pydantic" not in sys.modules
+
+
+# --- 0.6: SelfStore-Nutzer getrennt, dauerhafte Links, eigenes Passwort, Vorschau, Ordner-Grenze --
+
+def _pair_new(admin_client, monkeypatch, name="tom", code="AAAAAAAA-BBBBBB"):
+    from app import config, pairing
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    sid = db.get_share("apps")["id"] if db.get_share("apps") else _setup_share(admin_client)
+    put_file("apps", "catalog.json", b"{}")
+    sent = _capture_pair(monkeypatch)
+    r = admin_client.post("/pair", data={"csrf": csrf_of(admin_client), "code": code, "friend": "new",
+                                         "new_name": name, "device": "TV", "share": str(sid)}, follow_redirects=False)
+    assert "pair.ok" in r.headers["location"]
+    slot, sec = code.split("-")
+    return pairing.decrypt(slot, sec, sent["body"]["enc"])["pw"], sid
+
+
+def test_store_user_is_separate_and_strong(admin_client, public_client, monkeypatch):
+    pw, _ = _pair_new(admin_client, monkeypatch)
+    user = db.get_user_by_name("tom")
+    assert user["kind"] == "store" and user["pw_hash"] == security.NO_LOGIN
+    assert len(pw) >= 43                                    # 256 Bit
+    # Geraet kommt an den Katalog ...
+    assert public_client.get("/apps/catalog.json", headers=basic("tom", pw)).status_code == 200
+    # ... aber nie in den Browser
+    r = public_client.post("/_login", data={"username": "tom", "password": pw})
+    assert r.status_code == 403
+    # nicht auf der Freunde-Seite, kein Browser-Passwort setzbar
+    assert "tom" not in admin_client.get("/friends").text
+    r = admin_client.post(f"/friends/{user['id']}/password", data={"csrf": csrf_of(admin_client)})
+    assert security.NO_LOGIN == db.get_user(user["id"])["pw_hash"]
+    assert "tom" in admin_client.get("/selfstore").text
+
+
+def test_pair_onto_browser_friend_rejected(admin_client, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    sid = _setup_share(admin_client)
+    put_file("apps", "catalog.json", b"{}")
+    new_friend(admin_client, "max", [sid])
+    sent = _capture_pair(monkeypatch)
+    uid = db.get_user_by_name("max")["id"]
+    r = admin_client.post("/pair", data={"csrf": csrf_of(admin_client), "code": "AAAAAAAA-BBBBBB",
+                                         "friend": str(uid), "share": str(sid)}, follow_redirects=False)
+    assert "adm.err_name" in r.headers["location"] and not sent
+
+
+def test_existing_device_users_migrated_to_store(env):
+    from app import db as _db
+    _db.reset_for_tests()
+    c = _db.connect()
+    c.execute("CREATE TABLE IF NOT EXISTS t_dummy (x)")
+    uid = _db.create_user("alt", "h")
+    _db.create_device(uid, "Handy", "h2")
+    c.execute("UPDATE users SET kind = 'friend'")
+    # Migration so ausfuehren, wie sie fuer eine 0.5-Datenbank laeuft
+    c.execute("ALTER TABLE users RENAME COLUMN kind TO kind_old")
+    _db._migrate(c)
+    assert _db.get_user(uid)["kind"] == "store"
+
+
+def test_permanent_link(admin_client, https_client, monkeypatch):
+    import time as _t
+    from app import config, links
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    r = admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": "inf", "max": "0"},
+                          files=[("files", ("a.txt", b"x", "text/plain"))], follow_redirects=False)
+    link = db.list_links()[0]
+    assert link["expires_at"] == links.FOREVER
+    assert links.cleanup(now=_t.time() + 10 * 365 * 86400) == 0
+    assert "dauerhaft" in admin_client.get("/links", headers={"accept-language": "de"}).text
+
+
+def test_own_and_changed_link_password(admin_client, https_client, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    r = admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": "7d", "max": "0", "password": "kurz"},
+                          files=[("files", ("a.txt", b"x", "text/plain"))], follow_redirects=False)
+    assert "links.err_pw" in r.headers["location"] and not db.list_links()
+    admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": "7d", "max": "0", "password": "Sommer26"},
+                      files=[("files", ("a.txt", b"x", "text/plain"))])
+    link = db.list_links()[0]
+    assert _open_link(https_client, link["token"], "Sommer26").status_code == 200
+    assert https_client.get(f"/s/{link['token']}/f/0").status_code == 200
+    # Passwort aendern -> alte Freischaltung gilt nicht mehr, neues Passwort geht
+    r = admin_client.post(f"/links/{link['id']}/password", data={"csrf": csrf_of(admin_client), "password": "Winter27"},
+                          follow_redirects=False)
+    assert "links.pw_changed" in r.headers["location"]
+    assert https_client.get(f"/s/{link['token']}/f/0", headers={"Range": "bytes=0-"}).status_code == 404
+    assert _open_link(https_client, link["token"], "Sommer26").status_code == 403
+    assert _open_link(https_client, link["token"], "Winter27").status_code == 200
+
+
+def test_image_preview(admin_client, https_client, monkeypatch):
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("bild.jpg", b"\xff\xd8\xff" + b"x" * 50),
+                                                             ("bild.svg", b"<svg/>"), ("doc.pdf", b"%PDF")])
+    assert https_client.get(f"/s/{token}/p/0").status_code == 404           # ohne Freischaltung nichts
+    page = _open_link(https_client, token, pw).text
+    assert f"/s/{token}/p/0" in page and f"/s/{token}/p/1" not in page      # SVG nie als Vorschau
+    r = https_client.get(f"/s/{token}/p/0")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert "inline" in r.headers["content-disposition"] and "sandbox" in r.headers["content-security-policy"]
+    assert https_client.get(f"/s/{token}/p/1").status_code == 404
+    assert https_client.get(f"/s/{token}/p/2").status_code == 404
+    assert db.get_link_by_token(token)["downloads"] == 1                     # Ansehen zaehlt
+
+
+def test_folder_quota(admin_client):
+    r = admin_client.post("/folders", data={"csrf": csrf_of(admin_client), "name": "klein", "quota_mb": "1"},
+                          follow_redirects=False)
+    assert db.get_share("klein")["quota_mb"] == 1
+    r = admin_client.post("/folders/klein/upload", data={"csrf": csrf_of(admin_client)},
+                          files=[("files", ("a.bin", b"x" * (700 * 1024), "application/octet-stream"))],
+                          follow_redirects=False)
+    assert "adm.done" in r.headers["location"]
+    r = admin_client.post("/folders/klein/upload", data={"csrf": csrf_of(admin_client)},
+                          files=[("files", ("b.bin", b"x" * (700 * 1024), "application/octet-stream"))],
+                          follow_redirects=False)
+    assert "folders.err_quota" in r.headers["location"]
+    assert sorted(f["name"] for f in __import__("app.web", fromlist=["x"]).list_files("klein")) == ["a.bin"]
+    admin_client.post("/folders/klein/quota", data={"csrf": csrf_of(admin_client), "quota_mb": "0"})
+    assert db.get_share("klein")["quota_mb"] == 0
+
+
+def test_migrated_store_user_old_password_and_cookie_dead(admin_client, public_client, monkeypatch):
+    # Nutzer, der vor 0.6 als Freund mit Passwort UND Geraet existierte
+    sid = _setup_share(admin_client)
+    pw = new_friend(admin_client, "alt", [sid])
+    put_file("apps", "catalog.json", b"{}")
+    public_client.post("/_login", data={"username": "alt", "password": pw})      # Browser-Cookie
+    uid = db.get_user_by_name("alt")["id"]
+    db.create_device(uid, "Handy", security.hash_device_secret("geraet-schluessel-1"))
+    c = db.connect()
+    c.execute("UPDATE users SET kind = 'store' WHERE id = ?", (uid,))
+    db._migrate(c)
+    security.basic_cache_clear()
+    assert db.get_user(uid)["pw_hash"] == security.NO_LOGIN
+    assert public_client.get("/apps/catalog.json", headers=basic("alt", pw)).status_code == 403
+    assert public_client.get("/apps/catalog.json").status_code == 403                # alter Cookie
+    assert public_client.get("/apps/catalog.json", headers=basic("alt", "geraet-schluessel-1")).status_code == 200
+
+
+def test_preview_views_are_capped(admin_client, https_client, monkeypatch):
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("bild.png", b"\x89PNG" + b"x" * 100)])
+    _open_link(https_client, token, pw)
+    codes = [https_client.get(f"/s/{token}/p/0").status_code for _ in range(6)]
+    assert codes[:3] == [200, 200, 200] and 404 in codes[3:]
+    assert https_client.get(f"/s/{token}/p/0", headers={"Range": "bytes=0-"}).status_code == 404
+    # Vorschau verbraucht nicht den einmaligen Download der Datei
+    assert https_client.get(f"/s/{token}/f/0").status_code == 200
+
+
+def test_own_link_password_uses_slow_hash(admin_client, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": "7d", "max": "0", "password": "Sommer26"},
+                      files=[("files", ("a.txt", b"x", "text/plain"))])
+    assert db.list_links()[0]["pw_hash"].startswith("pbkdf2_sha256$")

@@ -20,6 +20,16 @@
         <button class="btn btn-primary" type="submit">{{ t('links.pub_open') }}</button>
       </form>
     {% else %}
+      {% set pics = files | selectattr('preview') | list %}
+      {% if pics %}
+      <div class="thumbs">
+        {% for f in pics %}
+        <a class="thumb" href="/s/{{ token }}/p/{{ f.idx }}" target="_blank" rel="noopener" title="{{ f.name }}">
+          <img src="/s/{{ token }}/p/{{ f.idx }}" alt="{{ f.name }}" loading="lazy">
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
       <ul class="pub-files">
         {% for f in files %}
         <li>
@@ -32,7 +42,7 @@
       <a class="btn btn-primary wide" href="/s/{{ token }}/zip">{{ t('links.zip_all', size=fmt_size(total)) }}</a>
       <p class="hint">{{ t('links.zip_hint') }}</p>
       {% endif %}
-      <p class="hint mono">{{ t('links.until', t=fmt_time(expires)) }}{% if left is not none %} · {{ t('links.left', n=left) }}{% endif %}</p>
+      <p class="hint mono">{{ t('links.forever') if expires >= forever else t('links.until', t=fmt_time(expires)) }}{% if left is not none %} · {{ t('links.left', n=left) }}{% endif %}</p>
     {% endif %}
     <div class="auth-foot">{% include "_lang.html" %}</div>
   </div>
