@@ -1020,3 +1020,37 @@ def test_own_link_password_uses_slow_hash(admin_client, monkeypatch):
     admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": "7d", "max": "0", "password": "Sommer26"},
                       files=[("files", ("a.txt", b"x", "text/plain"))])
     assert db.list_links()[0]["pw_hash"].startswith("pbkdf2_sha256$")
+
+
+# --- 0.6.2: angemeldet bleiben, nur Heimnetz -----------------------------------
+
+def test_admin_stays_signed_in_long():
+    from app import security
+    assert security.ADMIN_SESSION_MAX_AGE >= 300 * 86400
+
+
+def test_admin_session_is_renewed(admin_client, monkeypatch):
+    import time as _t
+    from app import security
+    real = _t.time()
+    # Sitzung "altern" lassen: 2 Tage spaeter
+    monkeypatch.setattr(security.time, "time", lambda: real + 2 * 86400)
+    import app.admin_auth as aa
+    monkeypatch.setattr(aa.time, "time", lambda: real + 2 * 86400)
+    r = admin_client.get("/")
+    assert "sf_admin=" in r.headers.get("set-cookie", "")
+    # direkt danach nicht schon wieder
+    r = admin_client.get("/")
+    assert "sf_admin=" not in r.headers.get("set-cookie", "")
+
+
+def test_admin_only_from_private_addresses(env):
+    from starlette.testclient import TestClient
+    from app import admin
+    from app.admin_auth import peer_is_local
+    assert peer_is_local("192.168.1.65") and peer_is_local("10.8.0.2") and peer_is_local("127.0.0.1")
+    assert peer_is_local("fd00::5") and not peer_is_local("8.8.8.8") and not peer_is_local("2a00:1450::1")
+    c = TestClient(admin.create_app(), client=("8.8.8.8", 50000))
+    assert c.get("/").status_code == 403
+    c2 = TestClient(admin.create_app(), client=("192.168.1.65", 50000))
+    assert c2.get("/").status_code == 200

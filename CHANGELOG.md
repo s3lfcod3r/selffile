@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.6.2 · Dec 2026
+- 🇬🇧 Admin: you stay signed in (session renews itself, up to a year – signing out, password or 2FA changes still end it), and the admin page only answers clients from the home network / VPN.
+- 🇩🇪 Verwaltung: Du bleibst angemeldet (die Sitzung verlängert sich selbst, bis zu einem Jahr – Abmelden, Passwort- oder 2FA-Wechsel beenden sie weiterhin), und die Verwaltung antwortet nur noch Geräten aus dem Heimnetz / VPN.
+
 ## 0.6.1 · Dec 2026
 - 🇬🇧 Transparent, centered Self shield as app icon (Unraid) and browser tab icon (favicon) instead of the dark square.
 - 🇩🇪 Transparentes, zentriertes Self-Schild als App-Symbol (Unraid) und Tab-Symbol im Browser (Favicon) statt des dunklen Quadrats.

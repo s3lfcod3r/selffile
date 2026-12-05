@@ -3,7 +3,7 @@ import ipaddress
 import os
 
 APP_NAME = "SelfFile"
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 FILES_DIR = os.path.join(DATA_DIR, "files")
@@ -25,6 +25,10 @@ TRUSTED_PROXIES = [
     for p in os.environ.get("TRUSTED_PROXIES", "").split(",")
     if p.strip()
 ]
+
+# Verwaltung nur von privaten Adressen (Heimnetz/VPN). Nur abschalten, wenn
+# du genau weisst, warum (z. B. Verwaltung bewusst hinter eigenem Schutz).
+ADMIN_ALLOW_PUBLIC = os.environ.get("ADMIN_ALLOW_PUBLIC", "") == "1"
 
 # Zusaetzliche Namen, unter denen die Verwaltung aufgerufen werden darf
 # (Standard: nur ueber IP-Adresse, Schutz gegen DNS-Rebinding).

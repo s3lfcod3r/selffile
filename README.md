@@ -6,7 +6,7 @@
 *Ein kleiner, gehärteter Datei-Server zum Teilen mit Freunden — ein Login pro Freund, Teilen-Links, die sich selbst löschen.*
 
 [![Build](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml)
-![Version](https://img.shields.io/badge/version-0.6.1-33A78C)
+![Version](https://img.shields.io/badge/version-0.6.2-33A78C)
 ![License](https://img.shields.io/badge/license-MIT-8A9CAA)
 ![Backend](https://img.shields.io/badge/backend-Starlette-1F7763)
 ![Web](https://img.shields.io/badge/web-Jinja2%20%2B%20vanilla%20JS-43D3AD)
@@ -138,6 +138,7 @@ Environment variables (no prefix).
 | `MAX_UPLOAD_MB` | – | `2048` | Start value for the largest upload — can be changed later under *Settings* |
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Lockout against password guessing |
 | `ADMIN_HOSTS` | – | – | Extra host names allowed for the admin page (default: IP addresses only) |
+| `ADMIN_ALLOW_PUBLIC` | – | – | `1` = admin page also answers non-private addresses (not recommended) |
 | `PAIR_ENDPOINT` | – | SelfStore relay | Pairing relay for “connect by code” |
 | `TZ_NAME` | – | `Europe/Berlin` | Time zone for displayed times |
 | `PUBLIC_PORT` / `ADMIN_PORT` | – | `8094` / `8095` | Ports inside the container |
@@ -160,7 +161,7 @@ docker start selffile
 
 ### 🛡️ Security
 
-- The public port has **no** route to upload, change or delete anything; the admin page answers only on IP addresses (DNS-rebinding guard) and uses CSRF tokens.
+- The public port has **no** route to upload, change or delete anything; the admin page answers only on IP addresses (DNS-rebinding guard), only to clients from private networks (home network / VPN) and uses CSRF tokens. You stay signed in (the session renews itself, up to a year); signing out, a password or 2FA change ends all sessions.
 - Passwords: PBKDF2 (accounts), salted SHA-256 for machine-generated secrets (device keys 256 bit, random link passwords ~80 bit); TOTP with replay protection and an account-wide limit of 5 wrong codes per 15 min.
 - **Lockout** per IP (IPv6 per /64); attempts are counted **before** checking, so parallel requests cannot outrun it; request bodies are size-limited.
 - Share links: 128-bit tokens, one counted download per unlock, no path escape (files are stored as `<id>/file`), HTML/SVG only served as download, strict CSP.
@@ -330,6 +331,7 @@ Umgebungsvariablen (ohne Präfix).
 | `MAX_UPLOAD_MB` | – | `2048` | Startwert für den größten Upload — später unter *Einstellungen* änderbar |
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Sperre gegen Passwort-Raten |
 | `ADMIN_HOSTS` | – | – | Zusätzliche Hostnamen für die Verwaltung (Standard: nur IP-Adressen) |
+| `ADMIN_ALLOW_PUBLIC` | – | – | `1` = Verwaltung antwortet auch nicht-privaten Adressen (nicht empfohlen) |
 | `PAIR_ENDPOINT` | – | SelfStore-Dienst | Pairing-Dienst für „per Code verbinden" |
 | `TZ_NAME` | – | `Europe/Berlin` | Zeitzone für angezeigte Zeiten |
 | `PUBLIC_PORT` / `ADMIN_PORT` | – | `8094` / `8095` | Ports im Container |
@@ -352,7 +354,7 @@ docker start selffile
 
 ### 🛡️ Sicherheit
 
-- Der öffentliche Port hat **keinen** Weg zum Hochladen, Ändern oder Löschen; die Verwaltung antwortet nur auf IP-Adressen (Schutz gegen DNS-Rebinding) und nutzt CSRF-Token.
+- Der öffentliche Port hat **keinen** Weg zum Hochladen, Ändern oder Löschen; die Verwaltung antwortet nur auf IP-Adressen (Schutz gegen DNS-Rebinding), nur Absendern aus privaten Netzen (Heimnetz / VPN) und nutzt CSRF-Token. Du bleibst angemeldet (die Sitzung verlängert sich selbst, bis zu einem Jahr); Abmelden, Passwort- oder 2FA-Wechsel beenden alle Sitzungen.
 - Passwörter: PBKDF2 (Konten), gesalzener SHA-256 für maschinell erzeugte Geheimnisse (Geräteschlüssel 256 Bit, zufällige Link-Passwörter ~80 Bit); TOTP mit Wiederholungsschutz und kontoweit höchstens 5 falschen Codes pro 15 Min.
 - **Sperre** pro IP (IPv6 pro /64); Versuche werden **vor** dem Prüfen gezählt, parallele Anfragen überholen sie also nicht; Anfragegröße begrenzt.
 - Teilen-Links: 128-Bit-Token, ein gezählter Download pro Freischaltung, kein Pfad-Ausbruch möglich (Dateien liegen als `<id>/file`), HTML/SVG nur als Download, strikte CSP.

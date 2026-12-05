@@ -30,7 +30,11 @@ MSG_KEYS = {
 
 
 class AdminHostGuard(BaseHTTPMiddleware):
-    """Verwaltung nur ueber eine IP-Adresse (oder localhost/ADMIN_HOSTS)."""
+    """Verwaltung nur
+    - ueber eine IP-Adresse (oder localhost/ADMIN_HOSTS) - Schutz gegen DNS-Rebinding,
+    - von Absendern aus dem Heimnetz/VPN (private Adressen) - selbst wenn der Port
+      versehentlich ins Internet geht, kommt von dort niemand an die Anmeldung.
+    Ausserdem: angemeldet bleiben - die Sitzung wird hoechstens taeglich verlaengert."""
 
     async def dispatch(self, request, call_next):
         host = (request.headers.get("host") or "").strip().lower()
@@ -40,7 +44,38 @@ class AdminHostGuard(BaseHTTPMiddleware):
             name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
         if not host_allowed(name):
             return Response("Forbidden", status_code=403, media_type="text/plain")
-        return await call_next(request)
+        peer = request.client.host if request.client else ""
+        if not config.ADMIN_ALLOW_PUBLIC and not peer_is_local(peer):
+            return Response("Forbidden", status_code=403, media_type="text/plain")
+        response = await call_next(request)
+        _renew_session(request, response)
+        return response
+
+
+def peer_is_local(peer: str) -> bool:
+    """Privat (Heimnetz, VPN), Loopback oder Link-Local. Bewusst die direkte
+    Gegenstelle - X-Forwarded-For zaehlt hier nicht."""
+    if peer in ("testclient",):
+        return True
+    try:
+        ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+def _renew_session(request, response) -> None:
+    token = request.cookies.get(COOKIE)
+    if not token or "set-cookie" in response.headers:
+        return
+    exp = security.session_expiry(token)
+    if exp is None or exp - time.time() > security.ADMIN_SESSION_MAX_AGE - security.ADMIN_SESSION_RENEW:
+        return
+    adm = admin_session(request)
+    if adm:
+        set_admin_cookie(response, request, adm)
 
 
 def host_allowed(name: str) -> bool:

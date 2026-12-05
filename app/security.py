@@ -15,7 +15,10 @@ from . import config
 
 _PBKDF2_ITER = 240_000
 SESSION_MAX_AGE = 7 * 24 * 3600        # Freunde im Browser
-ADMIN_SESSION_MAX_AGE = 12 * 3600      # Verwaltung: nach 12 Stunden neu anmelden
+# Verwaltung (nur Heimnetz/VPN): angemeldet bleiben. Die Sitzung verlaengert
+# sich bei jedem Besuch; Abmelden, Passwort- oder 2FA-Wechsel beenden sie sofort.
+ADMIN_SESSION_MAX_AGE = 365 * 24 * 3600
+ADMIN_SESSION_RENEW = 24 * 3600        # hoechstens einmal am Tag neu ausstellen
 
 # --- Passwoerter -----------------------------------------------------------
 
@@ -176,6 +179,17 @@ def make_session(kind: str, subject_id: int, pw_hash: str, max_age: int = SESSIO
     body = f"{kind}:{subject_id}:{exp}:{_pw_tag(pw_hash)}"
     sig = hmac.new(_get_secret(), body.encode(), hashlib.sha256).digest()
     return _b64(body.encode()) + "." + _b64(sig)
+
+
+def session_expiry(token: str | None) -> int | None:
+    """Ablaufzeitpunkt eines (gueltig signierten) Tokens, sonst None."""
+    if not token or "." not in token:
+        return None
+    try:
+        body = _unb64(token.split(".", 1)[0]).decode()
+        return int(body.split(":")[2])
+    except (ValueError, IndexError, UnicodeDecodeError):
+        return None
 
 
 def read_session(token: str | None, kind: str) -> tuple[int, str] | None:
