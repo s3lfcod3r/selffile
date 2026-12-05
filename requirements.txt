@@ -1,0 +1,12 @@
+# Feste Versionen: dasselbe Image baut morgen noch genauso. Aktualisieren ist
+# ein bewusster Schritt (vorher pip-audit). Bewusst schlank: uvicorn ohne
+# [standard]-Extras (kein websockets/watchfiles/uvloop) = weniger Angriffsflaeche.
+fastapi==0.165.1
+starlette==1.10.0
+uvicorn==0.55.0
+h11==0.16.0
+jinja2==3.1.6
+python-multipart==0.0.34
+cryptography==51.0.1
+segno==1.6.6
+tzdata==2026.6

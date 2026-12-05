@@ -1,0 +1,370 @@
+"""SQLite-Speicher: Verwalter, Freunde (Logins), Ordner und wer was sehen darf."""
+import os
+import re
+import sqlite3
+import threading
+import time
+
+from . import config
+
+_lock = threading.Lock()
+_conn: sqlite3.Connection | None = None
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS admin (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  username TEXT NOT NULL,
+  pw_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  pw_hash TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER
+);
+-- Jedes per Code verbundene Geraet bekommt ein eigenes Passwort. So laesst
+-- sich ein einzelnes Geraet entfernen, ohne die anderen des Freundes zu stoeren.
+CREATE TABLE IF NOT EXISTS devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  pw_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER
+);
+-- Teilen-Links (Datei + Link + Passwort, mit Ablauf und Download-Grenze).
+CREATE TABLE IF NOT EXISTS links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,
+  filename TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  pw_hash TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  max_downloads INTEGER NOT NULL DEFAULT 0,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  last_claim_at INTEGER NOT NULL DEFAULT 0,
+  pw_sealed TEXT
+);
+-- Eine Freischaltung (Passwort richtig) = hoechstens EIN gezaehlter Download.
+-- Fortsetzen/Teilabrufe derselben Freischaltung zaehlen nicht erneut, eine
+-- neue Freischaltung schon - so laesst sich die Grenze nicht mit Range-Tricks umgehen.
+CREATE TABLE IF NOT EXISTS link_grants (
+  nonce TEXT PRIMARY KEY,
+  link_id INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  claimed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS user_shares (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  share_id INTEGER NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, share_id)
+);
+"""
+
+# Ordnernamen landen direkt in der Adresse: klein, harmlos, nicht mit "_"
+# beginnend (das ist fuer /_static, /_login usw. reserviert).
+_SHARE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+RESERVED_SHARES = {"s"}  # /s/... = Teilen-Links
+
+
+class _ShareRe:
+    """Wie ein Regex nutzbar (.match), schliesst aber reservierte Namen aus."""
+
+    def match(self, name: str):
+        return None if name in RESERVED_SHARES else _SHARE_PATTERN.match(name or "")
+
+
+SHARE_RE = _ShareRe()
+USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$")
+
+
+def connect() -> sqlite3.Connection:
+    global _conn
+    if _conn is None:
+        os.makedirs(config.DATA_DIR, exist_ok=True)
+        os.makedirs(config.FILES_DIR, exist_ok=True)
+        _conn = sqlite3.connect(config.DB_PATH, check_same_thread=False, isolation_level=None)
+        _conn.row_factory = sqlite3.Row
+        _conn.execute("PRAGMA foreign_keys = ON")
+        _conn.execute("PRAGMA journal_mode = WAL")
+        _conn.executescript(SCHEMA)
+        _migrate(_conn)
+    return _conn
+
+
+# Spalten, die nach 0.2.0 dazugekommen sind (bestehende Datenbanken erweitern).
+_ADMIN_COLUMNS = {
+    "totp_secret": "TEXT",           # Base32, nur gesetzt wenn 2-Wege aktiv
+    "totp_pending": "TEXT",          # Geheimnis waehrend der Einrichtung
+    "totp_last": "INTEGER NOT NULL DEFAULT 0",  # zuletzt benutzter Zeitschritt
+    "recovery": "TEXT NOT NULL DEFAULT '[]'",   # JSON-Liste gehashter Notfall-Codes
+    "epoch": "INTEGER NOT NULL DEFAULT 0",      # +1 beim Abmelden = alte Sitzungen ungueltig
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    link_cols = {r[1] for r in conn.execute("PRAGMA table_info(links)")}
+    if "last_claim_at" not in link_cols:
+        conn.execute("ALTER TABLE links ADD COLUMN last_claim_at INTEGER NOT NULL DEFAULT 0")
+    if "pw_sealed" not in link_cols:
+        conn.execute("ALTER TABLE links ADD COLUMN pw_sealed TEXT")
+    have = {r[1] for r in conn.execute("PRAGMA table_info(admin)")}
+    for col, decl in _ADMIN_COLUMNS.items():
+        if col not in have:
+            conn.execute(f"ALTER TABLE admin ADD COLUMN {col} {decl}")
+
+
+def reset_for_tests() -> None:
+    global _conn
+    if _conn is not None:
+        _conn.close()
+    _conn = None
+
+
+def q(sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+    with _lock:
+        return connect().execute(sql, args).fetchall()
+
+
+def x(sql: str, args: tuple = ()) -> int:
+    with _lock:
+        cur = connect().execute(sql, args)
+        return cur.lastrowid or cur.rowcount
+
+
+# --- Verwalter -------------------------------------------------------------
+
+def get_admin():
+    rows = q("SELECT * FROM admin WHERE id = 1")
+    return rows[0] if rows else None
+
+
+def create_admin(username: str, pw_hash: str) -> bool:
+    try:
+        x("INSERT INTO admin (id, username, pw_hash) VALUES (1, ?, ?)", (username, pw_hash))
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+def set_admin(username: str, pw_hash: str) -> None:
+    x("INSERT INTO admin (id, username, pw_hash) VALUES (1, ?, ?) "
+      "ON CONFLICT(id) DO UPDATE SET username = excluded.username, pw_hash = excluded.pw_hash",
+      (username, pw_hash))
+
+
+def set_admin_totp(secret: str | None, recovery_json: str, last: int = 0) -> None:
+    x("UPDATE admin SET totp_secret = ?, totp_pending = NULL, recovery = ?, totp_last = ? WHERE id = 1",
+      (secret, recovery_json, last))
+
+
+def set_admin_totp_pending(secret: str | None) -> None:
+    x("UPDATE admin SET totp_pending = ? WHERE id = 1", (secret,))
+
+
+def set_admin_totp_last(counter: int) -> bool:
+    """Nur wenn der Schritt neuer ist als der zuletzt benutzte (True = verbraucht)."""
+    with _lock:
+        cur = connect().execute("UPDATE admin SET totp_last = ? WHERE id = 1 AND totp_last < ?", (counter, counter))
+        return cur.rowcount == 1
+
+
+def set_admin_recovery(recovery_json: str) -> None:
+    x("UPDATE admin SET recovery = ? WHERE id = 1", (recovery_json,))
+
+
+def bump_admin_epoch() -> None:
+    x("UPDATE admin SET epoch = epoch + 1 WHERE id = 1")
+
+
+# --- Freunde ---------------------------------------------------------------
+
+def list_users():
+    return q("SELECT * FROM users ORDER BY name COLLATE NOCASE")
+
+
+def get_user(user_id: int):
+    rows = q("SELECT * FROM users WHERE id = ?", (user_id,))
+    return rows[0] if rows else None
+
+
+def get_user_by_name(name: str):
+    rows = q("SELECT * FROM users WHERE name = ?", (name,))
+    return rows[0] if rows else None
+
+
+def create_user(name: str, pw_hash: str) -> int:
+    return x("INSERT INTO users (name, pw_hash, created_at) VALUES (?, ?, ?)",
+             (name, pw_hash, int(time.time())))
+
+
+def set_user_password(user_id: int, pw_hash: str) -> None:
+    x("UPDATE users SET pw_hash = ? WHERE id = ?", (pw_hash, user_id))
+
+
+def set_user_enabled(user_id: int, enabled: bool) -> None:
+    x("UPDATE users SET enabled = ? WHERE id = ?", (1 if enabled else 0, user_id))
+
+
+def delete_user(user_id: int) -> None:
+    x("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+def touch_user(user_id: int) -> None:
+    x("UPDATE users SET last_seen = ? WHERE id = ?", (int(time.time()), user_id))
+
+
+# --- Geraete ---------------------------------------------------------------
+
+def list_devices(user_id: int):
+    return q("SELECT * FROM devices WHERE user_id = ? ORDER BY created_at", (user_id,))
+
+
+def create_device(user_id: int, label: str, pw_hash: str) -> int:
+    return x("INSERT INTO devices (user_id, label, pw_hash, created_at) VALUES (?, ?, ?, ?)",
+             (user_id, label, pw_hash, int(time.time())))
+
+
+def get_device(device_id: int):
+    rows = q("SELECT * FROM devices WHERE id = ?", (device_id,))
+    return rows[0] if rows else None
+
+
+def set_device_hash(device_id: int, pw_hash: str) -> None:
+    x("UPDATE devices SET pw_hash = ? WHERE id = ?", (pw_hash, device_id))
+
+
+def delete_device(device_id: int) -> None:
+    x("DELETE FROM devices WHERE id = ?", (device_id,))
+
+
+def touch_device(device_id: int) -> None:
+    x("UPDATE devices SET last_seen = ? WHERE id = ?", (int(time.time()), device_id))
+
+
+# --- Teilen-Links -----------------------------------------------------------
+
+def create_link(token: str, filename: str, size: int, pw_hash: str, note: str,
+                expires_at: int, max_downloads: int, pw_sealed: str | None = None) -> int:
+    return x("INSERT INTO links (token, filename, size, pw_hash, note, created_at, expires_at, max_downloads, pw_sealed) "
+             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             (token, filename, size, pw_hash, note, int(time.time()), expires_at, max_downloads, pw_sealed))
+
+
+def list_links():
+    return q("SELECT * FROM links ORDER BY created_at DESC")
+
+
+def get_link(link_id: int):
+    rows = q("SELECT * FROM links WHERE id = ?", (link_id,))
+    return rows[0] if rows else None
+
+
+def get_link_by_token(token: str):
+    rows = q("SELECT * FROM links WHERE token = ?", (token,))
+    return rows[0] if rows else None
+
+
+def delete_link(link_id: int) -> None:
+    x("DELETE FROM links WHERE id = ?", (link_id,))
+
+
+def create_grant(nonce: str, link_id: int) -> None:
+    x("INSERT INTO link_grants (nonce, link_id, created_at) VALUES (?, ?, ?)", (nonce, link_id, int(time.time())))
+
+
+def use_grant(nonce: str, link_id: int, max_age: int, resume: bool = False) -> bool:
+    """Download fuer diese Freischaltung erlauben. Beim ERSTEN Abruf wird
+    atomar ein Download gezaehlt; spaetere Abrufe derselben Freischaltung
+    (Fortsetzen, Teilbereiche) sind frei, solange sie jung genug ist."""
+    now = int(time.time())
+    with _lock:
+        c = connect()
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            g = c.execute("SELECT claimed, created_at FROM link_grants WHERE nonce = ? AND link_id = ?",
+                          (nonce, link_id)).fetchone()
+            if not g or g["created_at"] < now - max_age:
+                c.execute("ROLLBACK")
+                return False
+            if g["claimed"]:
+                # Schon gezaehlt: nur Fortsetzen (Range) ist frei, ein kompletter
+                # neuer Abruf braucht eine neue Freischaltung.
+                c.execute("COMMIT")
+                return resume
+            cur = c.execute(
+                "UPDATE links SET downloads = downloads + 1, last_claim_at = ? WHERE id = ? AND expires_at > ? "
+                "AND (max_downloads = 0 OR downloads < max_downloads)", (now, link_id, now))
+            if cur.rowcount != 1:
+                c.execute("ROLLBACK")
+                return False
+            c.execute("UPDATE link_grants SET claimed = 1 WHERE nonce = ?", (nonce,))
+            c.execute("COMMIT")
+            return True
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+
+
+def prune_grants(max_age: int) -> None:
+    x("DELETE FROM link_grants WHERE created_at < ?", (int(time.time()) - max_age,))
+
+
+def note_link_failure(link_id: int) -> None:
+    x("UPDATE links SET failures = failures + 1 WHERE id = ?", (link_id,))
+
+
+# --- Ordner ----------------------------------------------------------------
+
+def list_shares():
+    return q("SELECT * FROM shares ORDER BY name")
+
+
+def get_share(name: str):
+    rows = q("SELECT * FROM shares WHERE name = ?", (name,))
+    return rows[0] if rows else None
+
+
+def create_share(name: str) -> int:
+    return x("INSERT INTO shares (name) VALUES (?)", (name,))
+
+
+def delete_share(share_id: int) -> None:
+    x("DELETE FROM shares WHERE id = ?", (share_id,))
+
+
+def user_share_ids(user_id: int) -> set[int]:
+    return {r["share_id"] for r in q("SELECT share_id FROM user_shares WHERE user_id = ?", (user_id,))}
+
+
+def set_user_shares(user_id: int, share_ids: set[int]) -> None:
+    with _lock:
+        c = connect()
+        c.execute("BEGIN")
+        try:
+            c.execute("DELETE FROM user_shares WHERE user_id = ?", (user_id,))
+            c.executemany("INSERT INTO user_shares (user_id, share_id) VALUES (?, ?)",
+                          [(user_id, s) for s in sorted(share_ids)])
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+
+
+def shares_for_user(user_id: int):
+    return q("SELECT s.* FROM shares s JOIN user_shares us ON us.share_id = s.id "
+             "WHERE us.user_id = ? ORDER BY s.name", (user_id,))
+
+
+def user_may_read(user_id: int, share_name: str) -> bool:
+    return bool(q("SELECT 1 FROM shares s JOIN user_shares us ON us.share_id = s.id "
+                  "WHERE us.user_id = ? AND s.name = ?", (user_id, share_name)))

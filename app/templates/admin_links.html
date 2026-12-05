@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('links.title') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  {% if msg %}<div class="notice {{ 'ok' if msg in ('adm.done', 'links.ok') else 'bad' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <h1>{{ t('links.title') }}</h1>
+    <p>{{ t('links.intro') }}</p>
+  </section>
+
+  <!-- Neuer Link -->
+  <section class="panel-card block">
+    {% if not has_url %}<div class="notice bad">{{ t('pair.err_url') }}</div>{% endif %}
+    <form method="post" action="/links" enctype="multipart/form-data" class="newlink">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="dropzone" for="lf">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span class="dz-title" data-filename>{{ t('links.choose') }}</span>
+        <span class="dim small mono">max {{ max_mb }} MB</span>
+        <input id="lf" type="file" name="file" required data-filepick>
+      </label>
+      <div class="newlink-opts">
+        <div class="stack">
+          <label class="label" for="lv">{{ t('links.valid') }}</label>
+          <select class="field" id="lv" name="valid">
+            <option value="1h">{{ t('links.v_1h') }}</option>
+            <option value="1d">{{ t('links.v_1d') }}</option>
+            <option value="7d" selected>{{ t('links.v_7d') }}</option>
+            <option value="30d">{{ t('links.v_30d') }}</option>
+          </select>
+        </div>
+        <div class="stack">
+          <label class="label" for="lm">{{ t('links.max') }}</label>
+          <select class="field" id="lm" name="max">
+            <option value="1" selected>{{ t('links.m_1') }}</option>
+            <option value="5">{{ t('links.m_5') }}</option>
+            <option value="0">{{ t('links.m_0') }}</option>
+          </select>
+        </div>
+        <div class="stack">
+          <label class="label" for="ln">{{ t('links.note') }}</label>
+          <input class="field" id="ln" name="note" maxlength="80">
+        </div>
+        <button class="btn btn-primary" type="submit" {{ 'disabled' if not has_url }}>{{ t('links.create') }}</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Aktive Links -->
+  <h2 class="section-h">{{ t('links.active') }} <span class="chip mono">{{ links | selectattr('usable') | list | length }}</span></h2>
+  {% if not links %}
+  <div class="empty panel-card">{{ t('links.none') }}</div>
+  {% endif %}
+  <div class="linklist">
+  {% for l in links %}
+    <article class="panel-card linkcard {{ 'is-new' if l.row.id == new_id }} {{ 'is-ended' if not l.usable }}">
+      <header class="lc-head">
+        <div>
+          <div class="lc-name">{{ l.row.filename }}</div>
+          <div class="dim small mono">{{ fmt_size(l.row.size) }}{% if l.row.note %} · {{ l.row.note }}{% endif %}</div>
+        </div>
+        <div class="lc-chips">
+          {% if not l.usable %}<span class="pill none">{{ t('links.ended') }}</span>{% endif %}
+          <span class="chip mono" title="{{ t('links.expires') }}">⏱ {{ fmt_time(l.row.expires_at) }}</span>
+          <span class="chip mono" title="{{ t('links.downloads') }}">⬇ {{ l.row.downloads }} / {{ l.row.max_downloads if l.row.max_downloads else '∞' }}</span>
+        </div>
+      </header>
+
+      {% if l.usable %}
+      <div class="lc-row">
+        <span class="label">{{ t('links.link') }}</span>
+        <a class="mono lc-url" href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.url }}</a>
+        <button class="btn btn-small" type="button" data-copy="x" data-copy-text="{{ l.url }}" data-done="✓ {{ t('links.copied') }}">{{ t('links.copy') }}</button>
+      </div>
+      <div class="lc-row">
+        <span class="label">{{ t('login.password') }}</span>
+        {% if l.pw %}
+        <code class="mono lc-pw" id="pw{{ l.row.id }}" {{ '' if l.row.id == new_id else 'hidden' }}>{{ l.pw }}</code>
+        <button class="btn btn-small" type="button" data-reveal="pw{{ l.row.id }}">{{ t('links.show_pw') }}</button>
+        <button class="btn btn-small" type="button" data-copy="x" data-copy-text="{{ l.pw }}" data-done="✓ {{ t('links.copied') }}">{{ t('links.copy') }}</button>
+        {% else %}
+        <span class="dim small">{{ t('links.pw_gone') }}</span>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <footer class="lc-foot">
+        {% if l.usable and l.url_pw %}
+        <button class="btn btn-small" type="button" data-copy="x" data-copy-text="{{ l.url_pw }}" data-done="✓ {{ t('links.copied') }}" title="{{ t('links.link_pw') }}">{{ t('links.copy_both') }}</button>
+        {% endif %}
+        <span class="spacer"></span>
+        <form method="post" action="/links/{{ l.row.id }}/delete">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}">{{ t('links.revoke') if l.usable else t('adm.delete') }}</button>
+        </form>
+      </footer>
+    </article>
+  {% endfor %}
+  </div>
+  {% if links %}<p class="hint">{{ t('links.tip') }}</p>{% endif %}
+</main>
+{% endblock %}

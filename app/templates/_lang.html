@@ -1,0 +1,10 @@
+<form method="get" action="/_lang" class="lang-form">
+  <input type="hidden" name="next" value="{{ request.url.path }}">
+  <label class="sr-only" for="lang-select">{{ t('common.language') }}</label>
+  <select id="lang-select" name="l" class="field lang-select" data-autosubmit aria-label="{{ t('common.language') }}">
+    {% for code, label in langs %}
+    <option value="{{ code }}" {{ 'selected' if code == lang }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <noscript><button class="btn btn-small" type="submit">OK</button></noscript>
+</form>

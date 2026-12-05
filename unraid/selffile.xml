@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>SelfFile</Name>
+  <Repository>ghcr.io/s3lfcod3r/selffile:latest</Repository>
+  <Registry>https://github.com/s3lfcod3r/selffile/pkgs/container/selffile</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/s3lfcod3r/selffile/issues</Support>
+  <Project>https://github.com/s3lfcod3r/selffile</Project>
+  <Overview>Tiny, hardened file server for sharing files with friends. The public port only serves files (one login per friend, share links with password, expiry and download limit); folders, uploads and logins are managed on a separate admin port that stays on your home network. Can also act as a private source for SelfStore (connect devices by code).</Overview>
+  <Category>Cloud: Network:Web Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8095]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/s3lfcod3r/selffile/main/unraid/selffile.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/s3lfcod3r/selffile/main/icon.png</Icon>
+  <ExtraParams>--restart=unless-stopped --memory=256m --pids-limit=128 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=FOWNER --security-opt=no-new-privileges</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Public port" Target="8094" Default="8094" Mode="tcp" Description="The only port to expose through your reverse proxy" Type="Port" Display="always" Required="true" Mask="false">8094</Config>
+  <Config Name="Admin port (home network only)" Target="8095" Default="8095" Mode="tcp" Description="NEVER expose this port through the reverse proxy" Type="Port" Display="always" Required="true" Mask="false">8095</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/selffile" Mode="rw" Description="Database, key and files" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/selffile</Config>
+  <Config Name="Public address" Target="PUBLIC_URL" Default="" Mode="{3}" Description="e.g. https://files.example.com (required for share links and device pairing)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Trusted reverse proxy" Target="TRUSTED_PROXIES" Default="" Mode="{3}" Description="IP of your reverse proxy; only it may set X-Forwarded-For" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Max. upload (MB)" Target="MAX_UPLOAD_MB" Default="2048" Mode="{3}" Description="Largest file you can upload" Type="Variable" Display="advanced" Required="false" Mask="false">2048</Config>
+  <Config Name="Time zone" Target="TZ_NAME" Default="Europe/Berlin" Mode="{3}" Description="Time zone for displayed times" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Berlin</Config>
+</Container>

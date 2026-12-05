@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('adm.setup_title') }}{% endblock %}
+{% block body %}
+<main class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-head">
+      <img src="/_static/shield.png" alt="" class="auth-logo" width="56" height="56">
+      <div class="auth-brand"><span class="self">Self</span><span class="rest">File</span></div>
+    </div>
+    <h1 class="auth-title">{{ t('adm.setup_title') }}</h1>
+    <p class="hint">{{ t('adm.setup_hint') }}</p>
+    {% if error %}<div class="notice bad" role="alert">{{ t(error) }}</div>{% endif %}
+    <form method="post" action="/_setup" class="stack">
+      <label class="label" for="u">{{ t('login.user') }}</label>
+      <input class="field" id="u" name="username" autocomplete="username" autocapitalize="none" required>
+      <label class="label" for="p">{{ t('login.password') }}</label>
+      <input class="field" id="p" type="password" name="password" autocomplete="new-password" minlength="12" required>
+      <span class="hint">{{ t('adm.pw_min') }}</span>
+      <label class="label" for="p2">{{ t('adm.pw_repeat') }}</label>
+      <input class="field" id="p2" type="password" name="password2" autocomplete="new-password" minlength="12" required>
+      <button class="btn btn-primary" type="submit">{{ t('adm.create_account') }}</button>
+    </form>
+    <div class="auth-foot">{% include "_lang.html" %}</div>
+  </div>
+</main>
+{% endblock %}

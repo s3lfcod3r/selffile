@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('tfa.title') }}{% endblock %}
+{% block body %}
+<main class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-head">
+      <img src="/_static/shield.png" alt="" class="auth-logo" width="56" height="56">
+      <div class="auth-brand"><span class="self">Self</span><span class="rest">File</span></div>
+      <span class="chip mono">{{ t('tfa.title') }}</span>
+    </div>
+    {% if error %}<div class="notice bad" role="alert">{{ t(error) }}</div>{% endif %}
+    <p class="hint">{{ t('tfa.login_hint') }}</p>
+    <form method="post" action="/_login2" class="stack">
+      <label class="label" for="c">{{ t('tfa.code') }}</label>
+      <input class="field mono code-field" id="c" name="code" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="11">
+      <button class="btn btn-primary" type="submit">{{ t('login.title') }}</button>
+    </form>
+  </div>
+</main>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('login.title') }}{% endblock %}
+{% block body %}
+<main class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-head">
+      <img src="/_static/shield.png" alt="" class="auth-logo" width="56" height="56">
+      <div class="auth-brand"><span class="self">Self</span><span class="rest">File</span></div>
+      {% if admin %}<span class="chip mono">{{ t('adm.title') }}</span>{% endif %}
+    </div>
+    {% if error %}<div class="notice bad" role="alert">{{ t(error) }}</div>{% endif %}
+    <form method="post" action="/_login" class="stack">
+      <label class="label" for="u">{{ t('login.user') }}</label>
+      <input class="field" id="u" name="username" autocomplete="username" autocapitalize="none" autofocus required>
+      <label class="label" for="p">{{ t('login.password') }}</label>
+      <input class="field" id="p" type="password" name="password" autocomplete="current-password" required>
+      <button class="btn btn-primary" type="submit">{{ t('login.title') }}</button>
+    </form>
+    <div class="auth-foot">{% include "_lang.html" %}</div>
+  </div>
+</main>
+{% endblock %}

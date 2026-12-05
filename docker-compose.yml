@@ -1,0 +1,21 @@
+services:
+  selffile:
+    image: ghcr.io/s3lfcod3r/selffile:latest
+    container_name: selffile
+    ports:
+      - "8094:8094"   # public: the only port to expose via your reverse proxy
+      - "8095:8095"   # admin: home network / VPN only - never expose
+    environment:
+      PUBLIC_URL: "https://files.example.com"
+      TRUSTED_PROXIES: ""          # IP of your reverse proxy, e.g. 192.0.2.10
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    restart: unless-stopped

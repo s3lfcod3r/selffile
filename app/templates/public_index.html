@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  <section class="hero hero-compact">
+    <span class="label">{{ user.name }}</span>
+    <h1>{{ t('pub.files') }}</h1>
+  </section>
+
+  {% if not shares %}
+  <div class="empty">{{ t('pub.empty') }}</div>
+  {% endif %}
+
+  {% for s in shares %}
+  <section class="panel-card block">
+    <h2 class="card-h mono">{{ s.name }}</h2>
+    {% if s.files | selectattr('name', 'equalto', 'catalog.json') | list %}
+    <p class="hint">{{ t('pub.store_hint') }}</p>
+    <div class="copyline">
+      <code class="mono" id="src-{{ s.name }}">{{ base_url }}/{{ s.name }}/catalog.json</code>
+      <button class="btn btn-small" type="button" data-copy="src-{{ s.name }}">⧉</button>
+    </div>
+    {% endif %}
+    {% if s.files %}
+    <div class="tablewrap">
+      <table class="list">
+        <thead><tr><th>{{ t('common.name') }}</th><th>{{ t('common.size') }}</th><th>{{ t('common.changed') }}</th><th></th></tr></thead>
+        <tbody>
+        {% for f in s.files %}
+          <tr>
+            <td class="name">{{ f.name }}</td>
+            <td class="mono">{{ fmt_size(f.size) }}</td>
+            <td class="mono">{{ fmt_time(f.mtime) }}</td>
+            <td class="right"><a class="btn btn-small" href="/{{ s.name }}/{{ f.name | urlencode }}" download>{{ t('pub.download') }}</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">{{ t('adm.no_files') }}</div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</main>
+{% endblock %}

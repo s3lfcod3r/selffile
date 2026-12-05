@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('tfa.title') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page narrow-page">
+  <p><a href="/">← {{ t('common.back') }}</a></p>
+  {% if msg %}<div class="notice {{ 'bad' if msg == 'tfa.err_code' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <span class="label">{{ t('nav.settings') }}</span>
+    <h1>{{ t('tfa.title') }}
+      {% if enabled %}<span class="pill ok">{{ t('adm.active') }}</span>{% else %}<span class="pill none">{{ t('tfa.off') }}</span>{% endif %}
+    </h1>
+    <p>{{ t('tfa.intro') }}</p>
+  </section>
+
+  {% if recovery_codes %}
+  <section class="panel-card block secret">
+    <h2 class="card-h">{{ t('tfa.recovery_title') }}</h2>
+    <p class="hint">{{ t('tfa.recovery') }}</p>
+    <div class="copyline">
+      <code class="mono big recovery" id="rc">{% for c in recovery_codes %}{{ c }}
+{% endfor %}</code>
+      <button class="btn btn-small" type="button" data-copy="rc">⧉</button>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if not enabled %}
+  <section class="panel-card block">
+    <div class="tfa-setup">
+      <img class="qr" src="{{ qr }}" alt="QR" width="240" height="240">
+      <div class="stack">
+        <p>{{ t('tfa.scan') }}</p>
+        <span class="label">{{ t('tfa.manual') }}</span>
+        <code class="mono" id="sec">{{ secret }}</code>
+        <form method="post" action="/_2fa/enable" class="stack narrow">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="label" for="c">{{ t('tfa.code') }}</label>
+          <input class="field mono code-field" id="c" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+          <button class="btn btn-primary" type="submit">{{ t('tfa.confirm') }}</button>
+        </form>
+      </div>
+    </div>
+  </section>
+  {% else %}
+  <section class="panel-card block">
+    <p class="mono">{{ t('tfa.recovery_left', n=recovery_left) }}</p>
+    <h2 class="card-h">{{ t('tfa.disable') }}</h2>
+    <p class="hint">{{ t('tfa.disable_hint') }}</p>
+    <form method="post" action="/_2fa/disable" class="stack narrow">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="label" for="p">{{ t('login.password') }}</label>
+      <input class="field" id="p" type="password" name="password" autocomplete="current-password" required>
+      <label class="label" for="c2">{{ t('tfa.code') }}</label>
+      <input class="field mono" id="c2" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="11" required>
+      <button class="btn btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}">{{ t('tfa.disable') }}</button>
+    </form>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
