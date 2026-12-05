@@ -6,9 +6,9 @@
 *Ein kleiner, gehärteter Datei-Server zum Teilen mit Freunden — ein Login pro Freund, Teilen-Links, die sich selbst löschen.*
 
 [![Build](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml)
-![Version](https://img.shields.io/badge/version-0.4.1-33A78C)
+![Version](https://img.shields.io/badge/version-0.5.0-33A78C)
 ![License](https://img.shields.io/badge/license-MIT-8A9CAA)
-![Backend](https://img.shields.io/badge/backend-FastAPI-1F7763)
+![Backend](https://img.shields.io/badge/backend-Starlette-1F7763)
 ![Web](https://img.shields.io/badge/web-Jinja2%20%2B%20vanilla%20JS-43D3AD)
 ![Deploy](https://img.shields.io/badge/deploy-GHCR%20%2B%20Unraid-6F95AD)
 
@@ -28,7 +28,7 @@ SelfFile shares files with a handful of people — and nothing else. Friends get
 
 Part of the **Self** family (SelfStore, SelfMailer, SelfDashboard …) — same design system, same deploy style (GHCR → Unraid).
 
-> **TL;DR** — download-only public port · separate admin port · one login per friend · share links with password, expiry & auto-delete · connect SelfStore devices by code · TOTP for the admin · minimal image, runs without root.
+> **TL;DR** — download-only public port · separate admin port with overview dashboard · one login per friend · share links (several files, password, expiry & auto-delete) · connect SelfStore devices by code · TOTP for the admin · ~40 MB RAM, minimal image, runs without root.
 
 ### 📑 Table of contents
 
@@ -38,13 +38,18 @@ Part of the **Self** family (SelfStore, SelfMailer, SelfDashboard …) — same 
 
 ### ✨ Features
 
+**🧭 Admin made simple**
+- **Overview** with numbers (friends, devices, folders, active links, storage, free disk space), a to-do list, quick actions and the latest activity.
+- One menu entry per job: **Overview · Folders · Friends · Share links · SelfStore**, settings behind the gear — every page explains itself in a short hint text.
+
 **📁 Folders & friends**
-- **Folders** with files you upload in the admin page.
+- **Folders** with files you upload in the admin page (several at once, with progress bar).
 - **One login per friend** — each friend sees only the folders you tick; block, reset or delete a single friend without bothering the others.
 - Friends sign in on the public page and **download** — nothing else is possible there.
 
 **🔗 Share links**
-- **Link + password** for a single file, valid **1 hour to 30 days**, **once, 5× or unlimited** downloads.
+- **Link + password** for **up to 20 files**, valid **1 hour to 30 days**, **once, 5× or unlimited** downloads; the recipient downloads single files or **all as one ZIP**.
+- **Upload limit and link defaults** are set in the admin page (Settings), not only via environment variables.
 - Expired or used-up links **delete their file automatically**; revoke any link at any time.
 
 **📲 SelfStore source**
@@ -55,18 +60,19 @@ Part of the **Self** family (SelfStore, SelfMailer, SelfDashboard …) — same 
 - **Two doors:** the public port only serves files, the admin port stays on your home network / VPN.
 - **Two-step sign-in (TOTP)** for the admin, with one-time recovery codes.
 - **Minimal image** (Chainguard/Wolfi, no shell, no package manager), runs as `nobody`, read-only root file system.
+- **Light on resources:** Starlette instead of FastAPI (no pydantic), crypto and QR libraries load only when needed, 8 worker threads, `MALLOC_ARENA_MAX=2` — about **40 MB RAM** idle.
 - **12 languages** (de, en, fr, it, es, pt, nl, pl, cs, da, sv, fi), Self design system, fonts shipped locally.
 
 <a id="en-share-links"></a>
 
 ### 🔗 Share links
 
-1. Admin page → **Share links** → choose a file, how long it is valid and how often it may be downloaded.
+1. Admin page → **Share links** → choose one or more files (or drop them), how long the link is valid and how often it may be downloaded.
 2. You get a **link** and a **password** (both can be copied again later; the password is stored encrypted).
 3. Send them separately (e.g. link by chat, password by phone) — or use the **link with built-in password** (`…/s/<token>#pw=…`; the part after `#` never reaches the server).
 4. The recipient enters the password and downloads. Without the password not even the file name is shown.
 
-> **💡 Tip:** an interrupted download can be resumed — it is not counted again. A new, complete download needs a new unlock.
+> **💡 Tip:** an interrupted download can be resumed — it is not counted again. Per unlock, every file can be downloaded once (or all together as ZIP); a new, complete download needs a new unlock.
 
 <a id="en-pairing"></a>
 
@@ -127,7 +133,7 @@ Environment variables (no prefix).
 |---|---|---|---|
 | `PUBLIC_URL` | ✅ for links/pairing | – | Public https address, e.g. `https://files.example.com` |
 | `TRUSTED_PROXIES` | recommended | – | IP/network of your reverse proxy — only it may set `X-Forwarded-For` |
-| `MAX_UPLOAD_MB` | – | `2048` | Largest upload |
+| `MAX_UPLOAD_MB` | – | `2048` | Start value for the largest upload — can be changed later under *Settings* |
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Lockout against password guessing |
 | `ADMIN_HOSTS` | – | – | Extra host names allowed for the admin page (default: IP addresses only) |
 | `PAIR_ENDPOINT` | – | SelfStore relay | Pairing relay for “connect by code” |
@@ -167,7 +173,7 @@ Security update history → [CHANGELOG.md](CHANGELOG.md) (entries marked 🔒).
 
 | Part | Tech |
 |---|---|
-| Backend | Python 3.15 · FastAPI · Starlette · Uvicorn · SQLite · cryptography |
+| Backend | Python 3.15 · Starlette · Uvicorn · SQLite · cryptography |
 | Web | Jinja2 · vanilla JS · Self design system (tokens.css + components.css) |
 | Deploy | Docker (multi-stage, Chainguard/Wolfi, non-root) · GHCR · Unraid |
 
@@ -195,7 +201,8 @@ python -m pytest -q
 - [x] Private SelfStore source + connect devices by code
 - [x] Two-step sign-in for the admin
 - [x] Share links with password, expiry, download limit and auto-delete
-- [ ] Several files in one share link (zip on download)
+- [x] Several files in one share link (ZIP on download)
+- [x] Overview dashboard, one menu per area, settings page
 - [ ] Optional e-mail notification when a link was downloaded
 
 <p align="right"><a href="#-english">⬆ back to top</a></p>
@@ -210,7 +217,7 @@ SelfFile teilt Dateien mit ein paar Leuten — und sonst nichts. Freunde bekomme
 
 Teil der **Self**-Familie (SelfStore, SelfMailer, SelfDashboard …) — gleiches Design-System, gleicher Deploy-Stil (GHCR → Unraid).
 
-> **Kurz** — öffentlicher Port nur zum Herunterladen · eigener Verwaltungs-Port · ein Login pro Freund · Teilen-Links mit Passwort, Ablauf & Auto-Löschen · SelfStore-Geräte per Code verbinden · 2-Wege-Anmeldung für die Verwaltung · minimales Image, läuft ohne Root.
+> **Kurz** — öffentlicher Port nur zum Herunterladen · eigener Verwaltungs-Port mit Übersicht · ein Login pro Freund · Teilen-Links (mehrere Dateien, Passwort, Ablauf & Auto-Löschen) · SelfStore-Geräte per Code verbinden · 2-Wege-Anmeldung für die Verwaltung · ~40 MB RAM, minimales Image, läuft ohne Root.
 
 ### 📑 Inhaltsverzeichnis
 
@@ -220,13 +227,18 @@ Teil der **Self**-Familie (SelfStore, SelfMailer, SelfDashboard …) — gleiche
 
 ### ✨ Funktionen
 
+**🧭 Verwaltung leicht gemacht**
+- **Übersicht** mit Zahlen (Freunde, Geräte, Ordner, aktive Links, belegter und freier Speicher), einer To-do-Liste, Schnellaktionen und der letzten Aktivität.
+- Ein Menüpunkt pro Aufgabe: **Übersicht · Ordner · Freunde · Teilen-Links · SelfStore**, Einstellungen hinter dem Zahnrad — jede Seite erklärt sich mit einem kurzen Hinweistext selbst.
+
 **📁 Ordner & Freunde**
-- **Ordner** mit Dateien, die du in der Verwaltung hochlädst.
+- **Ordner** mit Dateien, die du in der Verwaltung hochlädst (mehrere auf einmal, mit Fortschrittsbalken).
 - **Ein Login pro Freund** — jeder sieht nur die Ordner, die du anhakst; einen einzelnen Freund sperren, zurücksetzen oder löschen, ohne die anderen zu stören.
 - Freunde melden sich auf der öffentlichen Seite an und **laden herunter** — mehr geht dort nicht.
 
 **🔗 Teilen-Links**
-- **Link + Passwort** für eine einzelne Datei, gültig **1 Stunde bis 30 Tage**, **1×, 5× oder unbegrenzt** herunterladbar.
+- **Link + Passwort** für **bis zu 20 Dateien**, gültig **1 Stunde bis 30 Tage**, **1×, 5× oder unbegrenzt** herunterladbar; der Empfänger lädt einzeln oder **alles als ein ZIP**.
+- **Upload-Grenze und Link-Vorgaben** stellst du in der Verwaltung ein (Einstellungen), nicht nur per Umgebungsvariable.
 - Abgelaufene oder aufgebrauchte Links **löschen ihre Datei automatisch**; jeder Link lässt sich jederzeit zurückziehen.
 
 **📲 SelfStore-Quelle**
@@ -237,18 +249,19 @@ Teil der **Self**-Familie (SelfStore, SelfMailer, SelfDashboard …) — gleiche
 - **Zwei Türen:** Der öffentliche Port liefert nur aus, der Verwaltungs-Port bleibt im Heimnetz / VPN.
 - **2-Wege-Anmeldung (TOTP)** für die Verwaltung, mit einmaligen Notfall-Codes.
 - **Minimales Image** (Chainguard/Wolfi, keine Shell, kein Paketmanager), läuft als `nobody`, schreibgeschütztes Dateisystem.
+- **Schont den Server:** Starlette statt FastAPI (ohne pydantic), Krypto- und QR-Bibliothek werden nur bei Bedarf geladen, 8 Arbeits-Threads, `MALLOC_ARENA_MAX=2` — rund **40 MB RAM** im Leerlauf.
 - **12 Sprachen** (de, en, fr, it, es, pt, nl, pl, cs, da, sv, fi), Self-Design, Schriften lokal.
 
 <a id="de-teilen-links"></a>
 
 ### 🔗 Teilen-Links
 
-1. Verwaltung → **Teilen-Links** → Datei wählen, Gültigkeit und Anzahl Downloads einstellen.
+1. Verwaltung → **Teilen-Links** → eine oder mehrere Dateien wählen (oder hineinziehen), Gültigkeit und Anzahl Downloads einstellen.
 2. Du bekommst einen **Link** und ein **Passwort** (beides später noch kopierbar; das Passwort liegt verschlüsselt).
 3. Getrennt verschicken (z. B. Link per Chat, Passwort per Anruf) — oder den **Link mit eingebautem Passwort** nehmen (`…/s/<token>#pw=…`; der Teil nach `#` erreicht nie den Server).
 4. Der Empfänger gibt das Passwort ein und lädt herunter. Ohne Passwort sieht er nicht einmal den Dateinamen.
 
-> **💡 Tipp:** Ein abgebrochener Download lässt sich fortsetzen — er zählt nicht erneut. Ein neuer, kompletter Download braucht eine neue Freischaltung.
+> **💡 Tipp:** Ein abgebrochener Download lässt sich fortsetzen — er zählt nicht erneut. Pro Freischaltung lässt sich jede Datei einmal laden (oder alle zusammen als ZIP); ein neuer, kompletter Download braucht eine neue Freischaltung.
 
 <a id="de-pairing"></a>
 
@@ -309,7 +322,7 @@ Umgebungsvariablen (ohne Präfix).
 |---|---|---|---|
 | `PUBLIC_URL` | ✅ für Links/Pairing | – | Öffentliche https-Adresse, z. B. `https://files.example.com` |
 | `TRUSTED_PROXIES` | empfohlen | – | IP/Netz deines Reverse-Proxys — nur er darf `X-Forwarded-For` setzen |
-| `MAX_UPLOAD_MB` | – | `2048` | Größter Upload |
+| `MAX_UPLOAD_MB` | – | `2048` | Startwert für den größten Upload — später unter *Einstellungen* änderbar |
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Sperre gegen Passwort-Raten |
 | `ADMIN_HOSTS` | – | – | Zusätzliche Hostnamen für die Verwaltung (Standard: nur IP-Adressen) |
 | `PAIR_ENDPOINT` | – | SelfStore-Dienst | Pairing-Dienst für „per Code verbinden" |
@@ -349,7 +362,7 @@ Verlauf der Sicherheits-Updates → [CHANGELOG.md](CHANGELOG.md) (Einträge mit 
 
 | Teil | Technik |
 |---|---|
-| Backend | Python 3.15 · FastAPI · Starlette · Uvicorn · SQLite · cryptography |
+| Backend | Python 3.15 · Starlette · Uvicorn · SQLite · cryptography |
 | Web | Jinja2 · vanilla JS · Self-Design-System (tokens.css + components.css) |
 | Deploy | Docker (Multi-Stage, Chainguard/Wolfi, ohne Root) · GHCR · Unraid |
 
@@ -377,7 +390,8 @@ python -m pytest -q
 - [x] Private SelfStore-Quelle + Geräte per Code verbinden
 - [x] 2-Wege-Anmeldung für die Verwaltung
 - [x] Teilen-Links mit Passwort, Ablauf, Download-Grenze und Auto-Löschen
-- [ ] Mehrere Dateien in einem Teilen-Link (Zip beim Herunterladen)
+- [x] Mehrere Dateien in einem Teilen-Link (ZIP beim Herunterladen)
+- [x] Übersicht mit Statistik, ein Menü pro Bereich, Einstellungsseite
 - [ ] Optional Mail-Benachrichtigung, wenn ein Link heruntergeladen wurde
 
 <p align="right"><a href="#-deutsch">⬆ nach oben</a></p>

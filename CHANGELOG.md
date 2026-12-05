@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.5.0 · Dec 2026 🔒
+- 🇬🇧 **Simpler admin:** overview dashboard (numbers, storage, to-dos, quick actions, recent activity) and one menu entry per area – Overview, Folders, Friends, Share links, SelfStore – with short hint texts everywhere. **Share links with up to 20 files**, download one by one or all as ZIP, upload progress bar and drag & drop. **Settings page** for the upload limit and link defaults. **Lighter:** Starlette instead of FastAPI, libraries loaded on demand, fewer threads – about 40 MB RAM. Security: resuming a download can no longer be used to fetch a one-time link again.
+- 🇩🇪 **Einfachere Verwaltung:** Übersicht mit Statistik (Zahlen, Speicher, To-dos, Schnellaktionen, letzte Aktivität) und ein Menüpunkt pro Bereich – Übersicht, Ordner, Freunde, Teilen-Links, SelfStore – überall mit kurzen Hinweistexten. **Teilen-Links mit bis zu 20 Dateien**, einzeln oder alle als ZIP laden, Fortschrittsbalken und Drag & Drop beim Hochladen. **Einstellungsseite** für Upload-Grenze und Link-Vorgaben. **Sparsamer:** Starlette statt FastAPI, Bibliotheken erst bei Bedarf, weniger Threads – rund 40 MB RAM. Sicherheit: Über das Fortsetzen eines Downloads lässt sich ein Einmal-Link nicht mehr erneut laden.
+
 ## 0.4.1 · Dec 2026
 - 🇬🇧 Clearer admin: top navigation (Overview / Share links) and a settings menu (gear) with two-step sign-in, admin password, language and sign-out. Share links as cards: link and password can be copied any time (password stored encrypted), copy buttons now also work over plain http in the home network.
 - 🇩🇪 Übersichtlichere Verwaltung: Navigation oben (Übersicht / Teilen-Links) und ein Einstellungs-Menü (Zahnrad) mit 2-Wege-Anmeldung, Verwalter-Passwort, Sprache und Abmelden. Teilen-Links als Karten: Link und Passwort jederzeit kopierbar (Passwort verschlüsselt gespeichert), Kopieren funktioniert jetzt auch per http im Heimnetz.

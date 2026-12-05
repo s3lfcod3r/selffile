@@ -69,11 +69,58 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     });
   });
-  // Gewaehlten Dateinamen in der Ablagefläche anzeigen
+  // Gewaehlte Datei(en) in der Ablageflaeche anzeigen
+  function fmtSize(n) {
+    var u = ["B", "KB", "MB", "GB"], i = 0;
+    while (n >= 1024 && i < 3) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + u[i];
+  }
   document.querySelectorAll("[data-filepick]").forEach(function (inp) {
+    var zone = inp.closest("label");
     inp.addEventListener("change", function () {
-      var lbl = inp.closest("label").querySelector("[data-filename]");
-      if (lbl && inp.files && inp.files[0]) lbl.textContent = inp.files[0].name;
+      var lbl = zone.querySelector("[data-filename]");
+      if (!lbl || !inp.files || !inp.files.length) return;
+      var total = 0;
+      for (var i = 0; i < inp.files.length; i++) total += inp.files[i].size;
+      lbl.textContent = inp.files.length === 1
+        ? inp.files[0].name + " (" + fmtSize(total) + ")"
+        : (lbl.getAttribute("data-many") || "{n}").replace("{n}", inp.files.length) + " (" + fmtSize(total) + ")";
+      zone.classList.add("has-file");
+    });
+    ["dragenter", "dragover"].forEach(function (ev) {
+      zone.addEventListener(ev, function () { zone.classList.add("drag"); });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+      zone.addEventListener(ev, function () { zone.classList.remove("drag"); });
+    });
+  });
+  // Hochladen mit Fortschrittsbalken (gleiches Formular, gleiche Pruefungen am Server)
+  document.querySelectorAll("form[data-upload]").forEach(function (form) {
+    form.addEventListener("submit", function (ev) {
+      if (!window.XMLHttpRequest || !window.FormData) return;
+      ev.preventDefault();
+      var prog = form.querySelector(".progress"), bar = prog && prog.querySelector(".bar"),
+          pct = prog && prog.querySelector(".pct"), btn = form.querySelector("button[type=submit]");
+      if (prog) prog.hidden = false;
+      if (btn) btn.disabled = true;
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", form.action);
+      xhr.upload.addEventListener("progress", function (e) {
+        if (!e.lengthComputable || !bar) return;
+        var p = Math.round(100 * e.loaded / e.total);
+        bar.style.width = p + "%";
+        if (pct) pct.textContent = p + " %";
+      });
+      xhr.addEventListener("load", function () { window.location.href = xhr.responseURL || form.action; });
+      xhr.addEventListener("error", function () { if (btn) btn.disabled = false; form.submit(); });
+      xhr.send(new FormData(form));
+    });
+  });
+  // Schnellwahl-Knoepfe (Einstellungen)
+  document.querySelectorAll("[data-setval]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var el = document.getElementById(b.getAttribute("data-setval"));
+      if (el) el.value = b.getAttribute("data-val");
     });
   });
   // Passwort anzeigen/verbergen (Teilen-Links)

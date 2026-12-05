@@ -11,7 +11,6 @@ import struct
 import time
 from urllib.parse import quote
 
-import segno
 
 STEP = 30
 DIGITS = 6
@@ -54,6 +53,7 @@ def provisioning_uri(secret: str, account: str, issuer: str = "SelfFile") -> str
 def qr_svg_data_uri(uri: str) -> str:
     """QR-Code als data:-URI (CSP erlaubt img-src data:). Wird lokal erzeugt -
     das Geheimnis geht an keinen fremden Dienst."""
+    import segno  # erst bei Bedarf laden
     return segno.make(uri, error="m").svg_data_uri(scale=6, dark="#080c11", light="#ffffff", border=2)
 
 

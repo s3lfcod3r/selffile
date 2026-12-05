@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('nav.settings') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page narrow-page">
+  {% if msg %}<div class="notice {{ 'bad' if msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <h1>{{ t('nav.settings') }}</h1>
+  </section>
+
+  <section class="panel-card block">
+    <h2 class="card-h">{{ t('set.uploads') }}</h2>
+    <form method="post" action="/settings" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="label" for="mb">{{ t('set.max_upload') }}</label>
+      <div class="form-row">
+        <input class="field mono num-field" id="mb" type="number" name="max_upload_mb" min="1" max="102400" step="1" value="{{ max_mb }}" required>
+        <span class="mono dim">MB</span>
+        <span class="chips-inline">
+          {% for v in [500, 2048, 5120, 10240] %}<button class="chip chip-btn" type="button" data-setval="mb" data-val="{{ v }}">{{ fmt_size(v * 1048576) }}</button>{% endfor %}
+        </span>
+      </div>
+      <p class="hint">{{ t('set.max_upload_hint') }}{% if disk_free_mb is not none %} {{ t('set.disk_free', n=fmt_size(disk_free_mb * 1048576)) }}{% endif %}</p>
+
+      <h2 class="card-h top-gap">{{ t('set.link_defaults') }}</h2>
+      <label class="label" for="lv">{{ t('links.valid') }}</label>
+      <select class="field" id="lv" name="link_valid">
+        {% for v in ['1h', '1d', '7d', '30d'] %}<option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>{% endfor %}
+      </select>
+      <label class="label" for="lm">{{ t('links.max') }}</label>
+      <select class="field" id="lm" name="link_max">
+        {% for v in ['1', '5', '0'] %}<option value="{{ v }}" {{ 'selected' if v == default_max }}>{{ t('links.m_' ~ v) }}</option>{% endfor %}
+      </select>
+      <p class="hint">{{ t('set.link_defaults_hint') }}</p>
+      <button class="btn btn-primary" type="submit">{{ t('adm.save') }}</button>
+    </form>
+  </section>
+
+  <section class="panel-card block">
+    <h2 class="card-h">{{ t('set.security') }}</h2>
+    <div class="menu-list">
+      <a class="menu-item" href="/_2fa"><span>{{ t('tfa.title') }}</span>
+        {% if tfa_on %}<span class="pill ok">{{ t('adm.active') }}</span>{% else %}<span class="pill none">{{ t('tfa.off') }}</span>{% endif %}</a>
+      <a class="menu-item" href="/_password"><span>{{ t('adm.change_pw') }}</span><span class="dim">→</span></a>
+    </div>
+  </section>
+
+  <p class="foot mono">{{ app_name }} {{ version }}</p>
+</main>
+{% endblock %}

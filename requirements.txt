@@ -1,7 +1,6 @@
 # Feste Versionen: dasselbe Image baut morgen noch genauso. Aktualisieren ist
-# ein bewusster Schritt (vorher pip-audit). Bewusst schlank: uvicorn ohne
-# [standard]-Extras (kein websockets/watchfiles/uvloop) = weniger Angriffsflaeche.
-fastapi==0.165.1
+# ein bewusster Schritt (vorher pip-audit). Bewusst schlank: Starlette statt
+# FastAPI (spart pydantic, ~15 MB RAM), uvicorn ohne [standard]-Extras.
 starlette==1.10.0
 uvicorn==0.55.0
 h11==0.16.0

@@ -646,6 +646,11 @@ T = {
 }
 
 
+from .i18n_pages import build as _build_pages  # noqa: E402
+
+T.update(_build_pages(L))
+
+
 def pick_lang(cookie: str | None, accept: str | None) -> str:
     if cookie in LANGS:
         return cookie

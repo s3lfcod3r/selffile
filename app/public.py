@@ -14,11 +14,16 @@ import mimetypes
 import os
 import time
 
-from fastapi import FastAPI, Form, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
+import zipfile
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import (FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response,
+                                 StreamingResponse)
+from starlette.staticfiles import StaticFiles
 
 from . import config, db, links, security, web
+from .micro import App
 
 COOKIE = "sf_session"
 _INLINE_TYPES = {
@@ -143,30 +148,25 @@ def _is_https(request: Request) -> bool:
             and request.headers.get("x-forwarded-proto", "").lower() == "https")
 
 
-def create_app() -> FastAPI:
-    # Kein Telemetrie-Export, auch nicht ueber OTEL_*-Umgebungsvariablen.
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, telemetry={"auto_configure": False})
+def create_app() -> App:
+    app = App()
     web.harden(app)
     app.mount("/_static", StaticFiles(directory=web.STATIC_DIR), name="static")
 
     @app.get("/_health")
-    def health():
-        return {"ok": True}
+    def health(request):
+        return JSONResponse({"ok": True})
 
     @app.get("/robots.txt")
-    def robots():
+    def robots(request):
         return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
     @app.get("/_lang")
-    def set_lang(l: str = "en", next: str = "/"):
-        target = next if next.startswith("/") and not next.startswith("//") and "\\" not in next else "/"
-        resp = RedirectResponse(target, status_code=303)
-        if l in web.i18n.LANGS:
-            resp.set_cookie("lang", l, max_age=365 * 24 * 3600, samesite="lax", httponly=True)
-        return resp
+    def set_lang(request):
+        return web.lang_redirect(request)
 
     @app.get("/")
-    def index(request: Request):
+    def index(request):
         auth = authenticate(request)
         if auth.locked:
             return web.render(request, "login.html", {"error": "login.locked"}, status=429)
@@ -180,25 +180,28 @@ def create_app() -> FastAPI:
                           {"user": auth.user, "shares": shares, "base_url": base})
 
     @app.post("/_login")
-    def login(request: Request, username: str = Form(""), password: str = Form("")):
+    async def login(request):
+        form = await request.form()
+        username, password = str(form.get("username", "")), str(form.get("password", ""))
         ip = web.ip_of(request)
         if not security.try_attempt(ip):
             return web.render(request, "login.html", {"error": "login.locked"}, status=429)
         user = db.get_user_by_name(username.strip())
-        if user and security.verify_password_limited(password, user["pw_hash"]) and user["enabled"]:
+        ok = await run_in_threadpool(
+            lambda: bool(user) and security.verify_password_limited(password, user["pw_hash"]))
+        if ok and user["enabled"]:
             security.refund(ip)
             resp = RedirectResponse("/", status_code=303)
             resp.set_cookie(COOKIE, security.make_session("user", user["id"], user["pw_hash"]),
                             max_age=security.SESSION_MAX_AGE, httponly=True, samesite="lax",
-                            secure=_is_https(request),
-                            path="/")
+                            secure=_is_https(request), path="/")
             return resp
         if not user:
-            security.burn_time_limited(password)
+            await run_in_threadpool(security.burn_time_limited, password)
         return web.render(request, "login.html", {"error": "login.error"}, status=403)
 
     @app.post("/_logout")
-    def logout():
+    def logout(request):
         resp = RedirectResponse("/", status_code=303)
         resp.delete_cookie(COOKIE, path="/")
         return resp
@@ -214,23 +217,26 @@ def create_app() -> FastAPI:
         link = db.get_link_by_token(token)
         return link if link and links.is_usable(link) else None
 
-    def _invalid(request: Request):
+    def _invalid(request):
         return web.render(request, "link_page.html", {"state": "invalid"}, status=404)
 
-    def _link_ctx(link):
+    def _ready_ctx(link, token):
+        files = [dict(f) for f in db.link_files(link["id"])]
         left = (link["max_downloads"] - link["downloads"]) if link["max_downloads"] else None
-        return {"name": link["filename"], "size": link["size"], "expires": link["expires_at"], "left": left}
+        return {"state": "ready", "token": token, "files": files, "total": sum(f["size"] for f in files),
+                "expires": link["expires_at"], "left": left}
 
     @app.get("/s/{token}")
-    def link_page(request: Request, token: str):
-        link = _link_or_none(token)
-        if not link:
+    def link_page(request, token):
+        if not _link_or_none(token):
             return _invalid(request)
-        # Ohne Passwort verraet die Seite nicht einmal den Dateinamen.
+        # Ohne Passwort verraet die Seite nicht einmal die Dateinamen.
         return web.render(request, "link_page.html", {"state": "ask", "token": token, "error": None})
 
     @app.post("/s/{token}")
-    def link_unlock(request: Request, token: str, password: str = Form("")):
+    async def link_unlock(request, token):
+        form = await request.form()
+        password = str(form.get("password", "")).strip()
         ip = web.ip_of(request)
         link = _link_or_none(token)
         if not link:
@@ -238,15 +244,14 @@ def create_app() -> FastAPI:
         if not security.try_attempt(ip):
             return web.render(request, "link_page.html", {"state": "ask", "token": token,
                                                           "error": "login.locked"}, status=429)
-        if not links.check_password(link, password.strip()):
+        if not links.check_password(link, password):
             db.note_link_failure(link["id"])
             return web.render(request, "link_page.html", {"state": "ask", "token": token,
                                                           "error": "login.error"}, status=403)
         security.refund(ip)
         nonce = links.new_grant(link["id"])
-        ctx = {"state": "ready", "token": token}
-        ctx.update(_link_ctx(link))
-        resp = web.render(request, "link_page.html", ctx)
+        db.log_event("link_opened", link["note"] or link["filename"])
+        resp = web.render(request, "link_page.html", _ready_ctx(link, token))
         resp.set_cookie(LINK_COOKIE,
                         security.make_session("link", link["id"], f'{link["pw_hash"]}:{nonce}', LINK_SESSION),
                         max_age=LINK_SESSION, httponly=True, samesite="strict",
@@ -255,30 +260,71 @@ def create_app() -> FastAPI:
                         secure=_is_https(request), path=f"/s/{token}")
         return resp
 
-    @app.get("/s/{token}/download")
-    def link_download(request: Request, token: str):
+    def _session(request, token):
+        """(link, nonce) fuer eine gueltige Freischaltung oder None - zaehlt noch nichts."""
         if not token or len(token) > 64:
-            return _invalid(request)
+            return None
         link = db.get_link_by_token(token)
         nonce = request.cookies.get(LINK_COOKIE + "_n", "")
         sess = security.read_session(request.cookies.get(LINK_COOKIE), "link")
         if (not link or not nonce or not sess or sess[0] != link["id"]
                 or not security.session_matches(sess[1], f'{link["pw_hash"]}:{nonce}')):
+            return None
+        if link["expires_at"] <= time.time():
+            return None
+        return link, nonce
+
+    def _claim(link, nonce) -> bool:
+        # Erster Abruf dieser Freischaltung zaehlt als EIN Download (atomar).
+        return db.use_grant(nonce, link["id"], links.GRANT_MAX_AGE, resume=True)
+
+    @app.get("/s/{token}/f/{idx}")
+    def link_file(request, token, idx):
+        g = _session(request, token)
+        n = _small_int(idx)
+        if not g or n is None:
             return _invalid(request)
-        if link["expires_at"] <= time.time() or not os.path.isfile(links.file_of(link)):
+        link, nonce = g
+        meta = next((f for f in db.link_files(link["id"]) if f["idx"] == n), None)
+        path = links.file_path(link["id"], n) if meta else None
+        if not meta or not os.path.isfile(path):
             return _invalid(request)
-        # Erster Abruf dieser Freischaltung zaehlt (atomar), Fortsetzen nicht -
-        # egal welcher Range-Kopf: die Grenze haengt an der Freischaltung.
-        resume = bool(request.headers.get("range"))
-        if not db.use_grant(nonce, link["id"], links.GRANT_MAX_AGE, resume=resume):
-            return _invalid(request)
-        ctype, _ = _content_type(link["filename"])
-        return FileResponse(links.file_of(link), media_type=ctype, filename=link["filename"],
-                            content_disposition_type="attachment",
+        size = os.path.getsize(path)
+        rng = request.headers.get("range")
+        if rng:
+            # Fortsetzen: nur eine Spanne, nur fuer mit DIESER Freischaltung schon
+            # begonnene Dateien, insgesamt hoechstens ~1,5x die Dateigroesse.
+            want = _range_len(rng, size)
+            if want is None or not db.grant_add_served(nonce, n, want, size * 3 // 2 + 1):
+                return _invalid(request)
+        else:
+            # Kompletter Download: erst jetzt zaehlen, pro Freischaltung und Datei genau einmal.
+            if not _claim(link, nonce) or not db.grant_take_file(nonce, n, size):
+                return _invalid(request)
+        ctype, _ = _content_type(meta["name"])
+        return FileResponse(path, media_type=ctype, filename=meta["name"], content_disposition_type="attachment",
                             headers={"Cache-Control": "private, no-store"})
 
-    @app.api_route("/{share}/{filename}", methods=["GET", "HEAD"])
-    def get_file(request: Request, share: str, filename: str):
+    @app.get("/s/{token}/zip")
+    def link_zip(request, token):
+        g = _session(request, token)
+        if not g:
+            return _invalid(request)
+        link, nonce = g
+        files = [f for f in db.link_files(link["id"]) if os.path.isfile(links.file_path(link["id"], f["idx"]))]
+        # "Alle als ZIP" nur mit frischer Freischaltung - sonst waere es ein zweiter Download.
+        if not files or db.grant_has_files(nonce) or not _claim(link, nonce):
+            return _invalid(request)
+        for f in files:
+            db.grant_take_file(nonce, f["idx"], f["size"])
+        name = (link["note"] or "selffile").strip()[:40] or "selffile"
+        name = security.clean_filename(name.replace(" ", "-") + ".zip") or "selffile.zip"
+        return StreamingResponse(_zip_stream(link["id"], files), media_type="application/zip",
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                          "Cache-Control": "private, no-store"})
+
+    @app.get_head("/{share}/{filename}")
+    def get_file(request, share, filename):
         auth = authenticate(request)
         if auth.locked:
             return JSONResponse({"error": "locked"}, status_code=429,
@@ -298,11 +344,87 @@ def create_app() -> FastAPI:
                             headers={"Cache-Control": "private, no-cache"})
 
     @app.get("/{share}")
-    def share_root(share: str):
+    def share_root(request, share):
         return RedirectResponse("/", status_code=303)
 
-    @app.exception_handler(404)
-    async def not_found(request: Request, exc):
+    async def not_found(request, exc):
         return Response("Not found", status_code=404, media_type="text/plain")
 
+    app.add_exception_handler(404, not_found)
     return app
+
+
+def _small_int(value: str, digits: int = 6):
+    """Nur ASCII-Ziffern, kurz - sonst None (kein int()-Absturz bei "²" o. ae.)."""
+    if value and value.isascii() and value.isdigit() and len(value) <= digits:
+        return int(value)
+    return None
+
+
+def _range_len(header: str, size: int):
+    """Laenge einer einzelnen Byte-Spanne 'bytes=a-b' / 'bytes=a-' / 'bytes=-n'.
+    Mehrere Spannen werden abgelehnt (None)."""
+    h = header.strip().lower()
+    if not h.startswith("bytes=") or "," in h:
+        return None
+    a, _, b = h[6:].strip().partition("-")
+    try:
+        if a == "":
+            n = int(b)
+            return min(n, size) if n > 0 else None
+        start = int(a)
+        end = int(b) if b else size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= size or end < start:
+        return None
+    return min(end, size - 1) - start + 1
+
+
+class _Sink:
+    """Puffer fuer zipfile beim Streamen (kein Zwischenspeichern auf Platte)."""
+
+    def __init__(self):
+        self.parts: list[bytes] = []
+        self.pos = 0
+
+    def write(self, b):
+        self.parts.append(bytes(b))
+        self.pos += len(b)
+        return len(b)
+
+    def tell(self):
+        return self.pos
+
+    def flush(self):
+        pass
+
+    def take(self) -> bytes:
+        out = b"".join(self.parts)
+        self.parts.clear()
+        return out
+
+
+def _zip_stream(link_id: int, files):
+    """ZIP ohne Kompression (spart CPU, Fotos/Videos sind eh komprimiert)."""
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+        used = set()
+        for f in files:
+            name = f["name"]
+            base, ext = os.path.splitext(name)
+            n = 1
+            while name in used:
+                n += 1
+                name = f"{base} ({n}){ext}"
+            used.add(name)
+            with open(links.file_path(link_id, f["idx"]), "rb") as src, zf.open(name, "w", force_zip64=True) as dst:
+                while chunk := src.read(1024 * 1024):
+                    dst.write(chunk)
+                    data = sink.take()
+                    if data:
+                        yield data
+            data = sink.take()
+            if data:
+                yield data
+    yield sink.take()

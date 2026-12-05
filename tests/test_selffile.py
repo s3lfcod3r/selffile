@@ -158,7 +158,7 @@ def test_browser_login_lists_only_own_files(admin_client, public_client):
 # --- Verwaltung -------------------------------------------------------------
 
 def test_admin_requires_login(env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     c = TestClient(admin.create_app())
     c.post("/_setup", data={"username": "admin", "password": "geheim-123456", "password2": "geheim-123456"})
@@ -168,7 +168,7 @@ def test_admin_requires_login(env):
 
 
 def test_setup_only_once(admin_client, env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     c = TestClient(admin.create_app())
     c.post("/_setup", data={"username": "boese", "password": "xxxxxxxxxxxxxx", "password2": "xxxxxxxxxxxxxx"})
@@ -252,7 +252,7 @@ def test_trusted_proxy_xff_used(monkeypatch):
 
 
 def test_admin_rejects_foreign_hostname(env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     c = TestClient(admin.create_app(), base_url="http://evil.example.com")
     assert c.get("/").status_code == 403
@@ -309,7 +309,7 @@ def test_pair_new_friend_end_to_end(admin_client, public_client, monkeypatch):
     r = admin_client.post("/pair", data={"csrf": csrf_of(admin_client), "code": "7K2Q9XAB-4H7PNM",
                                          "friend": "new", "new_name": "tom", "device": "TV", "share": str(sid)},
                           follow_redirects=False)
-    assert "pair.ok" in r.headers["location"]
+    assert "pair.ok" in r.headers["location"] and r.headers["location"].startswith("/selfstore")
     assert sent["url"].endswith("/pair")
     body = sent["body"]
     assert body["code"] == "7K2Q9XAB"
@@ -430,7 +430,7 @@ def test_totp_rfc6238_vector():
 
 def test_2fa_login_flow(admin_client, env):
     import time as _t
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin, totp
     secret, codes = _enable_2fa(admin_client)
     c = TestClient(admin.create_app())
@@ -452,7 +452,7 @@ def test_2fa_login_flow(admin_client, env):
 
 
 def test_2fa_recovery_code_once(admin_client, env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     _, codes = _enable_2fa(admin_client)
     c = TestClient(admin.create_app())
@@ -464,7 +464,7 @@ def test_2fa_recovery_code_once(admin_client, env):
 
 
 def test_2fa_pending_cookie_cannot_skip(admin_client, env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     _enable_2fa(admin_client)
     c = TestClient(admin.create_app())
@@ -479,7 +479,7 @@ def test_2fa_pending_cookie_cannot_skip(admin_client, env):
 
 
 def test_admin_logout_invalidates_old_cookie(admin_client, env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     stolen = admin_client.cookies.get("sf_admin")
     admin_client.post("/_logout", data={"csrf": csrf_of(admin_client)})
@@ -527,7 +527,7 @@ def test_large_body_without_length_rejected(public_client):
 
 
 def test_totp_account_wide_limit(admin_client, env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin, security
     _enable_2fa(admin_client)
     admin._tfa_fails.clear()
@@ -544,7 +544,7 @@ def test_totp_account_wide_limit(admin_client, env):
 
 
 def test_enable_2fa_kills_older_sessions(admin_client, env):
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import admin
     old = admin_client.cookies.get("sf_admin")
     _enable_2fa(admin_client)
@@ -569,7 +569,7 @@ def _make_link(admin_client, monkeypatch, content=b"Hallo Welt", name="bild.jpg"
     from app import config
     monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
     r = admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": valid, "max": maxdl, "note": "Test"},
-                          files={"file": (name, content, "application/octet-stream")}, follow_redirects=False)
+                          files=[("files", (name, content, "application/octet-stream"))], follow_redirects=False)
     assert r.status_code == 303 and "links.ok" in r.headers["location"], r.text[:300]
     page = admin_client.get(r.headers["location"]).text
     lid = int(_re.search(r"new=(\d+)", r.headers["location"]).group(1))
@@ -588,7 +588,7 @@ import pytest as _pytest
 @_pytest.fixture()
 def https_client(env):
     # Mit gesetzter https-Adresse sind Cookies "Secure" - also auch im Test per https.
-    from fastapi.testclient import TestClient
+    from starlette.testclient import TestClient
     from app import public
     return TestClient(public.create_app(), base_url="https://testserver")
 
@@ -605,11 +605,11 @@ def test_link_one_time_download_then_deleted(admin_client, https_client, monkeyp
     assert page.status_code == 200 and "bild.jpg" not in page.text
     r = _open_link(https_client, token, pw)
     assert r.status_code == 200 and "bild.jpg" in r.text
-    d = https_client.get(f"/s/{token}/download")
+    d = https_client.get(f"/s/{token}/f/0")
     assert d.status_code == 200 and d.content == b"Hallo Welt"
     assert "attachment" in d.headers["content-disposition"]
     # Einmal-Link: zweiter kompletter Abruf geht nicht, Link ist fuer neue Freischaltungen tot
-    assert https_client.get(f"/s/{token}/download").status_code == 404
+    assert https_client.get(f"/s/{token}/f/0").status_code == 404
     assert https_client.get(f"/s/{token}").status_code == 404
     # Range-Trick hilft nicht ueber die Grenze: neue Freischaltung unmoeglich
     assert _open_link(https_client, token, pw).status_code == 404
@@ -631,7 +631,7 @@ def test_link_wrong_password_and_lockout(admin_client, https_client, monkeypatch
 
 def test_link_download_needs_unlock(admin_client, https_client, monkeypatch):
     token, pw = _make_link(admin_client, monkeypatch)
-    assert https_client.get(f"/s/{token}/download").status_code == 404
+    assert https_client.get(f"/s/{token}/f/0").status_code == 404
     assert db.get_link_by_token(token)["downloads"] == 0
 
 
@@ -647,8 +647,8 @@ def test_link_expiry_cleanup(admin_client, https_client, monkeypatch):
 def test_link_multi_downloads_and_resume(admin_client, https_client, monkeypatch):
     token, pw = _make_link(admin_client, monkeypatch, content=bytes(range(256)) * 10, maxdl="5")
     _open_link(https_client, token, pw)
-    assert https_client.get(f"/s/{token}/download").status_code == 200
-    r = https_client.get(f"/s/{token}/download", headers={"Range": "bytes=100-199"})
+    assert https_client.get(f"/s/{token}/f/0").status_code == 200
+    r = https_client.get(f"/s/{token}/f/0", headers={"Range": "bytes=100-199"})
     assert r.status_code == 206 and len(r.content) == 100
     assert db.get_link_by_token(token)["downloads"] == 1  # Fortsetzen zaehlt nicht
 
@@ -666,14 +666,14 @@ def test_link_cookie_bound_to_its_link(admin_client, https_client, monkeypatch):
     _open_link(https_client, t1, p1)
     cookie = https_client.cookies.get("sf_link")
     https_client.cookies.set("sf_link", cookie, path=f"/s/{t2}")
-    assert https_client.get(f"/s/{t2}/download").status_code == 404
+    assert https_client.get(f"/s/{t2}/f/0").status_code == 404
 
 
 def test_link_requires_csrf_and_admin(admin_client, https_client, monkeypatch):
     from app import config
     monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
     r = admin_client.post("/links", data={"valid": "7d", "max": "1"},
-                          files={"file": ("x.txt", b"x", "text/plain")}, follow_redirects=False)
+                          files=[("files", ("x.txt", b"x", "text/plain"))], follow_redirects=False)
     assert not db.list_links()
     # Oeffentliche Seite kann keine Links anlegen
     assert https_client.post("/links", files={"file": ("x.txt", b"x", "text/plain")}).status_code in (403, 404, 405)
@@ -686,17 +686,33 @@ def test_share_name_s_reserved(admin_client):
 
 
 def test_link_range_cannot_bypass_limit(admin_client, https_client, monkeypatch):
-    token, pw = _make_link(admin_client, monkeypatch, content=bytes(range(256)) * 10, maxdl="1")
+    content = bytes(range(256)) * 10
+    token, pw = _make_link(admin_client, monkeypatch, content=content, maxdl="1")
     _open_link(https_client, token, pw)
-    # Erster Abruf direkt mit Range (nicht ab 0) zaehlt trotzdem als der eine Download
-    r = https_client.get(f"/s/{token}/download", headers={"Range": "bytes=1-"})
-    assert r.status_code == 206
+    # Range auf eine noch nicht begonnene Datei: abgelehnt und NICHT gezaehlt
+    assert https_client.get(f"/s/{token}/f/0", headers={"Range": "bytes=1-"}).status_code == 404
+    assert db.get_link_by_token(token)["downloads"] == 0
+    # normaler Download zaehlt einmal
+    assert https_client.get(f"/s/{token}/f/0").status_code == 200
     assert db.get_link_by_token(token)["downloads"] == 1
-    # Fortsetzen derselben Freischaltung geht weiter
-    assert https_client.get(f"/s/{token}/download", headers={"Range": "bytes=500-"}).status_code == 206
-    # aber kein neuer kompletter Download und keine neue Freischaltung
-    assert https_client.get(f"/s/{token}/download").status_code == 404
+    # kurzes Fortsetzen geht ...
+    assert https_client.get(f"/s/{token}/f/0", headers={"Range": "bytes=2000-"}).status_code == 206
+    # ... aber nicht beliebig oft alles neu per Range
+    codes = [https_client.get(f"/s/{token}/f/0", headers={"Range": "bytes=0-"}).status_code for _ in range(5)]
+    assert codes.count(206) <= 1 and 404 in codes
+    # Mehrfach-Spannen werden abgelehnt
+    assert https_client.get(f"/s/{token}/f/0", headers={"Range": "bytes=0-1,5-9"}).status_code == 404
+    # keine neue Freischaltung moeglich
+    assert https_client.get(f"/s/{token}/f/0").status_code == 404
     assert _open_link(https_client, token, pw).status_code == 404
+
+
+def test_missing_file_index_does_not_use_download(admin_client, https_client, monkeypatch):
+    token, pw = _make_link(admin_client, monkeypatch)
+    _open_link(https_client, token, pw)
+    for bad in ("999", "²", "1" * 30):
+        assert https_client.get(f"/s/{token}/f/{bad}").status_code == 404
+    assert db.get_link_by_token(token)["downloads"] == 0
 
 
 def test_cleanup_spares_running_upload(env):
@@ -735,4 +751,114 @@ def test_every_used_text_key_exists():
     for f in glob.glob("app/*.py"):
         used |= set(re.findall(r'"((?:adm|pair|tfa|links|login|pub|common|nav)\.[a-z0-9_]+)"',
                                open(f, encoding="utf-8").read()))
-    assert sorted(k for k in used if k not in i18n.T and not k.endswith(".html")) == []
+    # Schluessel, die im Template zusammengesetzt werden (z. B. 'links.v_' ~ v), auslassen
+    assert sorted(k for k in used if k not in i18n.T and not k.endswith((".html", "_"))) == []
+
+
+# --- 0.5: Seiten, mehrere Dateien, Einstellungen, Aktivitaet -------------------
+
+def _make_multi_link(admin_client, monkeypatch, files, maxdl="1"):
+    import re as _re
+    from app import config
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    r = admin_client.post("/links", data={"csrf": csrf_of(admin_client), "valid": "7d", "max": maxdl, "note": "Fotos"},
+                          files=[("files", (n, c, "application/octet-stream")) for n, c in files],
+                          follow_redirects=False)
+    assert "links.ok" in r.headers["location"], r.headers.get("location")
+    lid = int(_re.search(r"new=(\d+)", r.headers["location"]).group(1))
+    page = admin_client.get(r.headers["location"]).text
+    pw = _re.search(r'id="pw%d"[^>]*>([^<]+)<' % lid, page).group(1)
+    return db.get_link(lid)["token"], pw
+
+
+def test_link_multiple_files_each_once(admin_client, https_client, monkeypatch):
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("a.jpg", b"AAA"), ("b.jpg", b"BBBB")])
+    page = _open_link(https_client, token, pw).text
+    assert "a.jpg" in page and "b.jpg" in page and f"/s/{token}/zip" in page
+    assert https_client.get(f"/s/{token}/f/0").content == b"AAA"
+    assert https_client.get(f"/s/{token}/f/1").content == b"BBBB"
+    # dieselbe Datei kein zweites Mal komplett
+    assert https_client.get(f"/s/{token}/f/0").status_code == 404
+    # ZIP nach Einzel-Downloads nicht mehr (waere ein zweiter Download)
+    assert https_client.get(f"/s/{token}/zip").status_code == 404
+    assert db.get_link_by_token(token)["downloads"] == 1
+
+
+def test_link_zip_all(admin_client, https_client, monkeypatch):
+    import io, zipfile
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("a.txt", b"eins"), ("a.txt", b"zwei")])
+    _open_link(https_client, token, pw)
+    r = https_client.get(f"/s/{token}/zip")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert sorted(z.namelist()) == ["a (2).txt", "a.txt"]
+    assert z.read("a.txt") == b"eins" and z.read("a (2).txt") == b"zwei"
+    assert https_client.get(f"/s/{token}/zip").status_code == 404     # nicht zweimal
+    assert https_client.get(f"/s/{token}/f/0").status_code == 404     # und nicht zusaetzlich einzeln
+
+
+def test_link_file_index_safe(admin_client, https_client, monkeypatch):
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("a.txt", b"x")])
+    _open_link(https_client, token, pw)
+    for bad in ("1", "-1", "0x", "99"):
+        assert https_client.get(f"/s/{token}/f/{bad}").status_code == 404
+
+
+def test_too_many_files_rejected(admin_client, monkeypatch):
+    from app import config, links
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://files.example.de")
+    files = [("files", (f"f{i}.txt", b"x", "text/plain")) for i in range(links.MAX_FILES + 1)]
+    r = admin_client.post("/links", data={"csrf": csrf_of(admin_client)}, files=files, follow_redirects=False)
+    assert "links.err_count" in r.headers["location"]
+    assert not db.list_links()
+
+
+def test_all_pages_render(admin_client):
+    _setup_share(admin_client)
+    for path in ("/", "/folders", "/folders/apps", "/friends", "/links", "/selfstore", "/settings", "/_2fa", "/_password"):
+        r = admin_client.get(path)
+        assert r.status_code == 200, path
+        assert "mainnav" in r.text, path
+        assert "dash." not in r.text and "store." not in r.text.replace("SelfStore", ""), path
+
+
+def test_dashboard_shows_stats_and_activity(admin_client):
+    sid = _setup_share(admin_client)
+    new_friend(admin_client, "max", [sid])
+    html = admin_client.get("/", headers={"accept-language": "de"}).text
+    assert "Freund angelegt" in html and "Ordner angelegt" in html
+    assert "2-Wege-Anmeldung einschalten" in html
+
+
+def test_settings_change_upload_limit_and_defaults(admin_client, monkeypatch):
+    from app import links
+    r = admin_client.post("/settings", data={"csrf": csrf_of(admin_client), "max_upload_mb": "1",
+                                             "link_valid": "1d", "link_max": "5"}, follow_redirects=False)
+    assert "adm.saved" in r.headers["location"]
+    assert links.max_upload_mb() == 1 and links.default_valid() == "1d" and links.default_max() == "5"
+    _setup_share(admin_client)
+    r = admin_client.post("/folders/apps/upload", data={"csrf": csrf_of(admin_client)},
+                          files=[("files", ("gross.bin", b"x" * (2 * 1024 * 1024), "application/octet-stream"))],
+                          follow_redirects=False)
+    assert "err_too_big" in r.headers["location"]
+    # ungueltige Werte werden ignoriert
+    admin_client.post("/settings", data={"csrf": csrf_of(admin_client), "max_upload_mb": "-5", "link_valid": "99y"})
+    assert links.max_upload_mb() == 1 and links.default_valid() == "1d"
+
+
+def test_old_single_file_links_migrated(env):
+    import os, time as _t
+    from app import links, security
+    lid = db.create_link("tok-alt", "alt.zip", 3, security.hash_device_secret("p"), "", int(_t.time()) + 3600, 1)
+    os.makedirs(links.link_dir(lid))
+    open(os.path.join(links.link_dir(lid), "file"), "wb").write(b"abc")
+    links.migrate_single_files()
+    f = db.link_files(lid)
+    assert len(f) == 1 and f[0]["name"] == "alt.zip" and f[0]["size"] == 3
+    assert links.is_usable(db.get_link(lid))
+
+
+def test_no_fastapi_or_pydantic_loaded():
+    import sys
+    import app.main  # noqa: F401
+    assert "fastapi" not in sys.modules and "pydantic" not in sys.modules

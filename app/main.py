@@ -32,7 +32,12 @@ async def _cleanup_loop() -> None:
         await asyncio.sleep(CLEANUP_EVERY)
 
 
+THREADS = 8  # Standard waeren 40 - fuer ein paar Freunde reichen 8 locker
+
+
 async def _serve() -> None:
+    import anyio.to_thread
+    anyio.to_thread.current_default_thread_limiter().total_tokens = THREADS
     cleaner = asyncio.create_task(_cleanup_loop())
     try:
         await asyncio.gather(*(s.serve() for s in build_servers()))
@@ -44,6 +49,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     db.connect()
     security.init_secret()  # einmal beim Start anlegen, nie im Wettlauf zweier Anfragen
+    links.migrate_single_files()
     logging.getLogger("selffile").info(
         "%s %s: oeffentlich :%s, Verwaltung :%s", config.APP_NAME, config.VERSION,
         config.PUBLIC_PORT, config.ADMIN_PORT)

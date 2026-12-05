@@ -12,38 +12,46 @@
 
   <!-- Neuer Link -->
   <section class="panel-card block">
+    <h2 class="card-h">{{ t('links.new') }}</h2>
     {% if not has_url %}<div class="notice bad">{{ t('pair.err_url') }}</div>{% endif %}
-    <form method="post" action="/links" enctype="multipart/form-data" class="newlink">
+    <form method="post" action="/links" enctype="multipart/form-data" class="newlink" data-upload>
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label class="dropzone" for="lf">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        <span class="dz-title" data-filename>{{ t('links.choose') }}</span>
-        <span class="dim small mono">max {{ max_mb }} MB</span>
-        <input id="lf" type="file" name="file" required data-filepick>
-      </label>
+      <div>
+        <span class="step-label"><span class="step-n">1</span> {{ t('links.step1') }}</span>
+        <label class="dropzone" for="lf">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span class="dz-title" data-filename data-many="{{ t('links.n_files') }}">{{ t('links.choose') }}</span>
+          <span class="dim small mono">{{ t('links.limits', n=max_files, mb=max_mb) }}</span>
+          <input id="lf" type="file" name="files" multiple required data-filepick>
+        </label>
+      </div>
       <div class="newlink-opts">
+        <span class="step-label wide-col"><span class="step-n">2</span> {{ t('links.step2') }}</span>
         <div class="stack">
           <label class="label" for="lv">{{ t('links.valid') }}</label>
           <select class="field" id="lv" name="valid">
-            <option value="1h">{{ t('links.v_1h') }}</option>
-            <option value="1d">{{ t('links.v_1d') }}</option>
-            <option value="7d" selected>{{ t('links.v_7d') }}</option>
-            <option value="30d">{{ t('links.v_30d') }}</option>
+            {% for v in ['1h', '1d', '7d', '30d'] %}
+            <option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>
+            {% endfor %}
           </select>
         </div>
         <div class="stack">
           <label class="label" for="lm">{{ t('links.max') }}</label>
           <select class="field" id="lm" name="max">
-            <option value="1" selected>{{ t('links.m_1') }}</option>
-            <option value="5">{{ t('links.m_5') }}</option>
-            <option value="0">{{ t('links.m_0') }}</option>
+            {% for v in ['1', '5', '0'] %}
+            <option value="{{ v }}" {{ 'selected' if v == default_max }}>{{ t('links.m_' ~ v) }}</option>
+            {% endfor %}
           </select>
         </div>
-        <div class="stack">
+        <div class="stack wide-col">
           <label class="label" for="ln">{{ t('links.note') }}</label>
-          <input class="field" id="ln" name="note" maxlength="80">
+          <input class="field" id="ln" name="note" maxlength="80" placeholder="{{ t('links.note_ph') }}">
         </div>
-        <button class="btn btn-primary" type="submit" {{ 'disabled' if not has_url }}>{{ t('links.create') }}</button>
+        <div class="wide-col">
+          <span class="step-label"><span class="step-n">3</span> {{ t('links.step3') }}</span>
+          <div class="progress" hidden><div class="bar"></div><span class="mono small pct">0 %</span></div>
+          <button class="btn btn-primary" type="submit" {{ 'disabled' if not has_url }}>{{ t('links.create') }}</button>
+        </div>
       </div>
     </form>
   </section>
@@ -58,8 +66,8 @@
     <article class="panel-card linkcard {{ 'is-new' if l.row.id == new_id }} {{ 'is-ended' if not l.usable }}">
       <header class="lc-head">
         <div>
-          <div class="lc-name">{{ l.row.filename }}</div>
-          <div class="dim small mono">{{ fmt_size(l.row.size) }}{% if l.row.note %} · {{ l.row.note }}{% endif %}</div>
+          <div class="lc-name">{{ l.row.note or l.row.filename }}</div>
+          <div class="dim small mono">{{ l.files | length }} {{ t('adm.files') }} · {{ fmt_size(l.row.size) }}</div>
         </div>
         <div class="lc-chips">
           {% if not l.usable %}<span class="pill none">{{ t('links.ended') }}</span>{% endif %}
@@ -67,6 +75,12 @@
           <span class="chip mono" title="{{ t('links.downloads') }}">⬇ {{ l.row.downloads }} / {{ l.row.max_downloads if l.row.max_downloads else '∞' }}</span>
         </div>
       </header>
+
+      {% if l.files %}
+      <ul class="lc-files small">
+        {% for f in l.files %}<li><span>📄 {{ f.name }}</span><span class="mono dim">{{ fmt_size(f.size) }}</span></li>{% endfor %}
+      </ul>
+      {% endif %}
 
       {% if l.usable %}
       <div class="lc-row">
@@ -99,6 +113,15 @@
     </article>
   {% endfor %}
   </div>
-  {% if links %}<p class="hint">{{ t('links.tip') }}</p>{% endif %}
+
+  <details class="panel-card block help">
+    <summary class="card-h">{{ t('links.help_title') }}</summary>
+    <ul class="plain-steps">
+      <li>{{ t('links.tip') }}</li>
+      <li>{{ t('links.help_resume') }}</li>
+      <li>{{ t('links.help_zip') }}</li>
+      <li>{{ t('links.help_delete') }}</li>
+    </ul>
+  </details>
 </main>
 {% endblock %}

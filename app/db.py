@@ -59,6 +59,33 @@ CREATE TABLE IF NOT EXISTS link_grants (
   created_at INTEGER NOT NULL,
   claimed INTEGER NOT NULL DEFAULT 0
 );
+-- Dateien eines Teilen-Links (mehrere pro Link). Liegen als /data/links/<link>/<idx>.
+CREATE TABLE IF NOT EXISTS link_files (
+  link_id INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  PRIMARY KEY (link_id, idx)
+);
+-- Welche Dateien eine Freischaltung schon komplett geladen hat.
+CREATE TABLE IF NOT EXISTS grant_files (
+  nonce TEXT NOT NULL REFERENCES link_grants(nonce) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  served INTEGER NOT NULL DEFAULT 0,   -- schon ausgelieferte Bytes (gegen Range-Tricks)
+  PRIMARY KEY (nonce, idx)
+);
+-- Einstellungen aus der Verwaltung (ueberschreiben die Startwerte).
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+-- Aktivitaet fuer die Uebersicht (nur die letzten Eintraege, ohne IP-Adressen).
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS shares (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE
@@ -188,6 +215,14 @@ def bump_admin_epoch() -> None:
 
 # --- Freunde ---------------------------------------------------------------
 
+def count_devices() -> int:
+    return q("SELECT COUNT(*) AS n FROM devices")[0]["n"]
+
+
+def all_devices():
+    return q("SELECT d.*, u.name AS user_name FROM devices d JOIN users u ON u.id = d.user_id ORDER BY u.name, d.created_at")
+
+
 def list_users():
     return q("SELECT * FROM users ORDER BY name COLLATE NOCASE")
 
@@ -276,6 +311,72 @@ def get_link_by_token(token: str):
 
 def delete_link(link_id: int) -> None:
     x("DELETE FROM links WHERE id = ?", (link_id,))
+
+
+def add_link_file(link_id: int, idx: int, name: str, size: int) -> None:
+    x("INSERT INTO link_files (link_id, idx, name, size) VALUES (?, ?, ?, ?)", (link_id, idx, name, size))
+
+
+def link_files(link_id: int):
+    return q("SELECT * FROM link_files WHERE link_id = ? ORDER BY idx", (link_id,))
+
+
+def set_link_meta(link_id: int, title: str, size: int) -> None:
+    x("UPDATE links SET filename = ?, size = ? WHERE id = ?", (title, size, link_id))
+
+
+def grant_take_file(nonce: str, idx: int, size: int = 0) -> bool:
+    """Datei fuer diese Freischaltung als komplett geladen markieren.
+    False = wurde mit dieser Freischaltung schon komplett geladen."""
+    with _lock:
+        cur = connect().execute("INSERT OR IGNORE INTO grant_files (nonce, idx, served) VALUES (?, ?, ?)",
+                                (nonce, idx, size))
+        return cur.rowcount == 1
+
+
+def grant_add_served(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
+    """Fortsetzen: nur fuer schon begonnene Dateien und nur bis zur Obergrenze
+    an insgesamt ausgelieferten Bytes (sonst liesse sich per Range alles
+    beliebig oft neu laden)."""
+    with _lock:
+        cur = connect().execute(
+            "UPDATE grant_files SET served = served + ? WHERE nonce = ? AND idx = ? AND served + ? <= ?",
+            (nbytes, nonce, idx, nbytes, cap))
+        return cur.rowcount == 1
+
+
+def grant_has_files(nonce: str) -> bool:
+    return bool(q("SELECT 1 FROM grant_files WHERE nonce = ? LIMIT 1", (nonce,)))
+
+
+# --- Einstellungen + Aktivitaet --------------------------------------------
+
+def get_setting(key: str, default: str | None = None) -> str | None:
+    rows = q("SELECT value FROM settings WHERE key = ?", (key,))
+    return rows[0]["value"] if rows else default
+
+
+def set_setting(key: str, value: str) -> None:
+    x("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      (key, value))
+
+
+EVENT_KEEP = 300
+
+
+def log_event(kind: str, detail: str = "") -> None:
+    with _lock:
+        c = connect()
+        c.execute("INSERT INTO events (ts, kind, detail) VALUES (?, ?, ?)", (int(time.time()), kind, detail[:120]))
+        c.execute("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - ?", (EVENT_KEEP,))
+
+
+def recent_events(limit: int = 15):
+    return q("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,))
+
+
+def count_events_since(kind: str, since: int) -> int:
+    return q("SELECT COUNT(*) AS n FROM events WHERE kind = ? AND ts >= ?", (kind, since))[0]["n"]
 
 
 def create_grant(nonce: str, link_id: int) -> None:

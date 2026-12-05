@@ -3,10 +3,10 @@ import os
 import re
 import time
 
-from fastapi import Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
-from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from starlette.templating import Jinja2Templates
 
 from . import config, i18n, security
 
@@ -49,25 +49,30 @@ class BodyLimit:
     Mitzaehlen der tatsaechlich empfangenen Bytes (auch ohne Laengenangabe).
     Ohne Login kann so niemand Speicher oder Platte vollschreiben."""
 
-    def __init__(self, app, big_paths: str | None = None, big_limit_mb: int = 0):
+    def __init__(self, app, big_paths: str | None = None, big_limit_mb=None):
+        # Zu grosse Uploads in der Verwaltung: zurueck zur Seite mit Hinweis
+        # statt einer nackten Fehlerseite.
         self.app = app
         self.big_re = re.compile(big_paths) if big_paths else None
-        self.big_limit_mb = big_limit_mb
+        self.big_limit_mb = big_limit_mb  # Zahl oder Funktion (Einstellung zur Laufzeit)
 
     def _limit(self, path: str) -> int:
-        if self.big_re and self.big_re.match(path):
-            return self.big_limit_mb * 1024 * 1024 + 1_000_000
+        if self.big_re and self.big_re.fullmatch(path):
+            mb = self.big_limit_mb() if callable(self.big_limit_mb) else (self.big_limit_mb or 0)
+            return mb * 1024 * 1024 + 1_000_000
         return SMALL_BODY
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = self._limit(scope.get("path", ""))
+        path = scope.get("path", "")
+        limit = self._limit(path)
+        back = _upload_back(path) if (self.big_re and self.big_re.fullmatch(path)) else None
         for k, v in scope.get("headers", []):
             if k == b"content-length":
                 try:
                     if int(v) > limit:
-                        return await _reject(send)
+                        return await (_redirect(send, back) if back else _reject(send))
                 except ValueError:
                     return await _reject(send, 400)
         seen = 0
@@ -90,28 +95,65 @@ class BodyLimit:
 
         try:
             await self.app(scope, counting_receive, tracking_send)
-        except _TooLarge:
+        except Exception as exc:  # noqa: BLE001 - nur _TooLarge abfangen, Rest weiterreichen
+            # Middleware-Schichten koennen die Ausnahme in eine ExceptionGroup packen.
+            if not _contains_too_large(exc):
+                raise
             if not started:
-                await _reject(send)
+                await (_redirect(send, back) if back else _reject(send))
+
+
+def _contains_too_large(exc: BaseException) -> bool:
+    if isinstance(exc, _TooLarge):
+        return True
+    if isinstance(exc, BaseExceptionGroup):
+        return any(_contains_too_large(e) for e in exc.exceptions)
+    cause = exc.__cause__ or exc.__context__
+    return isinstance(cause, _TooLarge)
+
+
+def _upload_back(path: str) -> str:
+    base = path[:-len("/upload")] if path.endswith("/upload") else path
+    return base + "?msg=adm.err_too_big"
+
+
+async def _redirect(send, location: str):
+    await send({"type": "http.response.start", "status": 303,
+                "headers": [(b"location", location.encode()), (b"content-length", b"0"),
+                            (b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store")]})
+    await send({"type": "http.response.body", "body": b""})
 
 
 async def _reject(send, status: int = 413):
     body = b"Request too large" if status == 413 else b"Bad request"
     await send({"type": "http.response.start", "status": status,
-                "headers": [(b"content-type", b"text/plain"), (b"content-length", str(len(body)).encode())]})
+                "headers": [(b"content-type", b"text/plain"), (b"content-length", str(len(body)).encode()),
+                            (b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store")]})
     await send({"type": "http.response.body", "body": body})
 
 
-def harden(app, big_paths: str | None = None, big_limit_mb: int = 0) -> None:
+def harden(app, big_paths: str | None = None, big_limit_mb=None) -> None:
     """Gemeinsame Schutzschicht fuer beide Seiten."""
     from . import security
 
     app.add_middleware(SecurityHeaders)
     app.add_middleware(BodyLimit, big_paths=big_paths, big_limit_mb=big_limit_mb)
 
-    @app.exception_handler(security.Busy)
     async def _busy(request, exc):
         return PlainTextResponse("Busy - try again", status_code=429, headers={"Retry-After": "5"})
+
+    app.add_exception_handler(security.Busy, _busy)
+
+
+def lang_redirect(request: Request):
+    """Sprache umstellen (Cookie) und zurueck zur Seite."""
+    nxt = request.query_params.get("next", "/")
+    target = nxt if nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt else "/"
+    resp = RedirectResponse(target, status_code=303)
+    lang = request.query_params.get("l", "")
+    if lang in i18n.LANGS:
+        resp.set_cookie("lang", lang, max_age=365 * 24 * 3600, samesite="lax", httponly=True)
+    return resp
 
 
 def lang_of(request: Request) -> str:

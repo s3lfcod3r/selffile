@@ -36,8 +36,24 @@ def new_token() -> str:
     return secrets.token_urlsafe(16)
 
 
-def file_of(link) -> str:
-    return os.path.join(link_dir(link["id"]), "file")
+MAX_FILES = 20  # Dateien pro Teilen-Link
+
+
+def file_path(link_id: int, idx: int) -> str:
+    return os.path.join(link_dir(link_id), str(int(idx)))
+
+
+def has_files(link) -> bool:
+    return any(os.path.isfile(file_path(link["id"], f["idx"])) for f in db.link_files(link["id"]))
+
+
+def migrate_single_files() -> None:
+    """Links aus 0.4.x (eine Datei als <id>/file) ins neue Format bringen."""
+    for link in db.list_links():
+        old = os.path.join(link_dir(link["id"]), "file")
+        if os.path.isfile(old) and not db.link_files(link["id"]):
+            os.replace(old, file_path(link["id"], 0))
+            db.add_link_file(link["id"], 0, link["filename"], os.path.getsize(file_path(link["id"], 0)))
 
 
 def is_usable(link, now: float | None = None) -> bool:
@@ -49,14 +65,13 @@ def is_usable(link, now: float | None = None) -> bool:
         return False
     if link["failures"] >= LINK_FAIL_LIMIT:
         return False
-    return os.path.isfile(file_of(link))
+    return has_files(link)
 
 
 def is_dead(link, now: float) -> bool:
     """Darf samt Datei geloescht werden? Mit Schonfrist, damit ein gerade
     laufender letzter Download oder ein laufender Upload nicht abreisst."""
-    has_file = os.path.isfile(file_of(link))
-    if not has_file:
+    if not has_files(link):
         return link["created_at"] < now - UPLOAD_GRACE
     if link["expires_at"] <= now - 60:
         return True
@@ -83,12 +98,20 @@ def cleanup(now: float | None = None) -> int:
             known.add(str(link["id"]))
             if is_dead(link, now):
                 remove(link["id"])
+                db.log_event("link_expired", link["note"] or link["filename"])
                 removed += 1
         db.prune_grants(GRANT_MAX_AGE)
         if os.path.isdir(links_dir()):
             for name in os.listdir(links_dir()):
-                if name not in known:
-                    shutil.rmtree(os.path.join(links_dir(), name), ignore_errors=True)
+                full = os.path.join(links_dir(), name)
+                # Nur alte Waisen loeschen - ein gerade entstehender Link (Upload
+                # laeuft) hat seinen Ordner evtl. schon vor dem Datenbank-Eintrag.
+                try:
+                    young = os.path.getmtime(full) > now - UPLOAD_GRACE
+                except OSError:
+                    continue
+                if name not in known and not young:
+                    shutil.rmtree(full, ignore_errors=True)
     return removed
 
 
@@ -100,3 +123,20 @@ def new_grant(link_id: int) -> str:
 
 def check_password(link, password: str) -> bool:
     return security.verify_password(password, link["pw_hash"])
+
+
+def max_upload_mb() -> int:
+    try:
+        return max(1, int(db.get_setting("max_upload_mb", str(config.MAX_UPLOAD_MB))))
+    except ValueError:
+        return config.MAX_UPLOAD_MB
+
+
+def default_valid() -> str:
+    v = db.get_setting("link_valid", "7d")
+    return v if v in VALIDITY else "7d"
+
+
+def default_max() -> str:
+    v = db.get_setting("link_max", "1")
+    return v if v in MAX_DL else "1"

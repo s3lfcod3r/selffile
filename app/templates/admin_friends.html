@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('nav.friends') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  {% if new_password %}
+  <div class="notice ok secret">
+    <div>{{ t('adm.password_once', name=new_password.name) }}</div>
+    <div class="copyline">
+      <code class="mono big" id="newpw">{{ new_password.password }}</code>
+      <button class="btn btn-small" type="button" data-copy="newpw" data-done="✓ {{ t('links.copied') }}">{{ t('links.copy') }}</button>
+    </div>
+    <p class="hint">{{ t('friends.pw_hint', url=public_url or 'https://…') }}</p>
+  </div>
+  {% endif %}
+
+  <section class="hero hero-compact">
+    <h1>{{ t('nav.friends') }}</h1>
+    <p>{{ t('friends.intro') }}</p>
+  </section>
+
+  <section class="panel-card block">
+    <h2 class="card-h">{{ t('adm.new_friend') }}</h2>
+    <form method="post" action="/friends" class="newfriend">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="stack">
+        <label class="label" for="fn">{{ t('adm.friend_name') }}</label>
+        <input class="field" id="fn" name="name" autocapitalize="none" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required>
+      </div>
+      <div class="stack">
+        <span class="label">{{ t('adm.access') }}</span>
+        {% if shares %}
+        <div class="checks">
+          {% for s in shares %}
+          <label class="chk"><input type="checkbox" name="shares" value="{{ s.row.id }}"> <span class="mono">{{ s.row.name }}</span></label>
+          {% endfor %}
+        </div>
+        {% else %}<span class="dim small">{{ t('adm.no_folders') }} <a href="/folders">→</a></span>{% endif %}
+      </div>
+      <button class="btn btn-primary" type="submit">{{ t('adm.create') }}</button>
+    </form>
+    <p class="hint">{{ t('friends.new_hint') }}</p>
+  </section>
+
+  {% if users %}
+  <div class="linklist block">
+    {% for u in users %}
+    <article class="panel-card friendcard">
+      <header class="lc-head">
+        <div class="lc-name">👤 {{ u.row.name }}
+          {% if u.row.enabled %}<span class="pill ok">{{ t('adm.active') }}</span>{% else %}<span class="pill bad">{{ t('adm.locked') }}</span>{% endif %}
+        </div>
+        <span class="dim small mono">{{ t('adm.last_seen') }}: {{ fmt_time(u.row.last_seen) or t('adm.never') }}</span>
+      </header>
+
+      <form method="post" action="/friends/{{ u.row.id }}/access" class="lc-row">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <span class="label">{{ t('adm.access') }}</span>
+        {% for s in shares %}
+        <label class="chk"><input type="checkbox" name="shares" value="{{ s.row.id }}" {{ 'checked' if s.row.id in u.share_ids }}> <span class="mono">{{ s.row.name }}</span></label>
+        {% else %}<span class="dim small">{{ t('adm.no_folders') }}</span>{% endfor %}
+        {% if shares %}<button class="btn btn-small" type="submit">{{ t('adm.save') }}</button>{% endif %}
+      </form>
+
+      <div class="lc-row">
+        <span class="label">{{ t('adm.devices') }}</span>
+        {% if u.devices %}
+        <ul class="devices">
+          {% for d in u.devices %}
+          <li>
+            <span>📱 {{ d.label }}</span>
+            <span class="mono dim small">{{ fmt_time(d.last_seen) or t('adm.never') }}</span>
+            <form method="post" action="/devices/{{ d.id }}/delete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="back" value="/friends">
+              <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}" title="{{ t('adm.delete') }}">✕</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<span class="dim small">{{ t('friends.no_devices') }} <a href="/selfstore">→</a></span>{% endif %}
+      </div>
+
+      <footer class="lc-foot">
+        <form method="post" action="/friends/{{ u.row.id }}/password">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-small" type="submit" data-confirm="{{ t('friends.confirm_pw') }}" title="{{ t('friends.pw_title') }}">{{ t('adm.new_password') }}</button>
+        </form>
+        <form method="post" action="/friends/{{ u.row.id }}/toggle">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-small" type="submit">{{ t('adm.lock') if u.row.enabled else t('adm.unlock') }}</button>
+        </form>
+        <span class="spacer"></span>
+        <form method="post" action="/friends/{{ u.row.id }}/delete">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}">{{ t('adm.delete') }}</button>
+        </form>
+      </footer>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty panel-card block">{{ t('adm.no_friends') }}</div>
+  {% endif %}
+</main>
+{% endblock %}

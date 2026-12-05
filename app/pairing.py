@@ -20,10 +20,6 @@ import re
 import urllib.error
 import urllib.request
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.hashes import SHA256
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
 from . import config
 
 PBKDF2_ITERATIONS = 200_000
@@ -42,7 +38,16 @@ def split_code(raw: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
+def _crypto():
+    # Erst bei Bedarf laden: cryptography kostet ~6 MB RAM.
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.hashes import SHA256
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    return AESGCM, SHA256, PBKDF2HMAC
+
+
 def encrypt(slot: str, secret: str, payload: dict) -> str:
+    AESGCM, SHA256, PBKDF2HMAC = _crypto()
     kdf = PBKDF2HMAC(algorithm=SHA256(), length=32, salt=slot.encode("utf-8"),
                      iterations=PBKDF2_ITERATIONS)
     key = kdf.derive(secret.encode("utf-8"))
@@ -53,6 +58,7 @@ def encrypt(slot: str, secret: str, payload: dict) -> str:
 
 def decrypt(slot: str, secret: str, enc: str) -> dict:
     """Nur fuer Tests: Gegenstueck zu PairCrypto.decrypt in der App."""
+    AESGCM, SHA256, PBKDF2HMAC = _crypto()
     raw = base64.b64decode(enc)
     kdf = PBKDF2HMAC(algorithm=SHA256(), length=32, salt=slot.encode("utf-8"),
                      iterations=PBKDF2_ITERATIONS)

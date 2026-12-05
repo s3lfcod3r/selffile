@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('nav.folders') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <h1>{{ t('nav.folders') }}</h1>
+    <p>{{ t('folders.intro') }}</p>
+  </section>
+
+  <section class="panel-card block">
+    <h2 class="card-h">{{ t('adm.new_folder') }}</h2>
+    <form method="post" action="/folders" class="form-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input class="field" name="name" placeholder="{{ t('folders.name_ph') }}" pattern="[a-z0-9][a-z0-9\-]{0,39}" required aria-label="{{ t('adm.new_folder') }}">
+      <button class="btn btn-primary" type="submit">{{ t('adm.create') }}</button>
+    </form>
+    <p class="hint">{{ t('adm.folder_rule') }}</p>
+  </section>
+
+  {% if shares %}
+  <div class="cardgrid block">
+    {% for s in shares %}
+    <a class="panel-card foldercard lift" href="/folders/{{ s.row.name }}">
+      <div class="fc-head">
+        <span class="fc-icon" aria-hidden="true">📁</span>
+        <span class="fc-name mono">{{ s.row.name }}</span>
+        {% if s.has_catalog %}<span class="pill ok">SelfStore</span>{% endif %}
+      </div>
+      <div class="dim small mono">{{ s.count }} {{ t('adm.files') }} · {{ fmt_size(s.bytes) }}</div>
+      <div class="small fc-who">
+        {% if s.friends %}👤 {{ s.friends | join(', ') }}{% else %}<span class="dim">{{ t('folders.nobody') }}</span>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty panel-card block">{{ t('adm.no_folders') }}</div>
+  {% endif %}
+</main>
+{% endblock %}

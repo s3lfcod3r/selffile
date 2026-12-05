@@ -2,7 +2,7 @@
 {% block title %}{{ app_name }} – {{ t('links.pub_title') }}{% endblock %}
 {% block body %}
 <main class="auth-wrap">
-  <div class="auth-card">
+  <div class="auth-card link-card">
     <div class="auth-head">
       <img src="/_static/shield.png" alt="" class="auth-logo" width="56" height="56">
       <div class="auth-brand"><span class="self">Self</span><span class="rest">File</span></div>
@@ -20,12 +20,19 @@
         <button class="btn btn-primary" type="submit">{{ t('links.pub_open') }}</button>
       </form>
     {% else %}
-      <div class="file-card">
-        <div class="file-name">{{ name }}</div>
-        <div class="mono dim">{{ fmt_size(size) }}</div>
-      </div>
+      <ul class="pub-files">
+        {% for f in files %}
+        <li>
+          <div class="pf-info"><div class="file-name">{{ f.name }}</div><div class="mono dim small">{{ fmt_size(f.size) }}</div></div>
+          <a class="btn btn-small" href="/s/{{ token }}/f/{{ f.idx }}">{{ t('pub.download') }}</a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if files | length > 1 %}
+      <a class="btn btn-primary wide" href="/s/{{ token }}/zip">{{ t('links.zip_all', size=fmt_size(total)) }}</a>
+      <p class="hint">{{ t('links.zip_hint') }}</p>
+      {% endif %}
       <p class="hint mono">{{ t('links.until', t=fmt_time(expires)) }}{% if left is not none %} · {{ t('links.left', n=left) }}{% endif %}</p>
-      <a class="btn btn-primary wide" href="/s/{{ token }}/download">{{ t('pub.download') }}</a>
     {% endif %}
     <div class="auth-foot">{% include "_lang.html" %}</div>
   </div>

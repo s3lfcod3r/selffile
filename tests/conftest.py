@@ -3,7 +3,7 @@ import os
 import re
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from app import config, db, security
 

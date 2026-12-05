@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – SelfStore{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  {% if msg %}<div class="notice {{ 'ok' if msg in ('pair.ok', 'adm.done') else 'bad' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <h1>SelfStore</h1>
+    <p>{{ t('store.intro') }}</p>
+  </section>
+
+  <!-- So geht's -->
+  <ol class="steps block">
+    <li><span class="step-n">1</span><div><strong>{{ t('store.s1') }}</strong><span class="dim small">{{ t('store.s1_hint') }}</span></div></li>
+    <li><span class="step-n">2</span><div><strong>{{ t('store.s2') }}</strong><span class="dim small">{{ t('store.s2_hint') }}</span></div></li>
+    <li><span class="step-n">3</span><div><strong>{{ t('store.s3') }}</strong><span class="dim small">{{ t('store.s3_hint') }}</span></div></li>
+  </ol>
+
+  <section class="panel-card block pair-card">
+    <h2 class="card-h">{{ t('pair.title') }}</h2>
+    {% if not catalog_shares %}
+    <div class="notice bad">{{ t('store.no_catalog') }} <a href="/folders">→ {{ t('nav.folders') }}</a></div>
+    {% endif %}
+    <form method="post" action="/pair" class="pair-grid">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="stack">
+        <label class="label" for="pc">{{ t('pair.code') }}</label>
+        <input class="field mono code-field" id="pc" name="code" placeholder="7K2Q9XAB-4H7PNM" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      </div>
+      <div class="stack">
+        <label class="label" for="pf">{{ t('pair.friend') }}</label>
+        <select class="field" id="pf" name="friend" data-newfriend>
+          <option value="new">{{ t('pair.new_friend') }}</option>
+          {% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+        </select>
+        <input class="field" name="new_name" data-newname placeholder="{{ t('pair.new_name') }}" aria-label="{{ t('pair.new_name') }}" autocapitalize="none" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}">
+      </div>
+      <div class="stack">
+        <label class="label" for="pd">{{ t('pair.device') }}</label>
+        <input class="field" id="pd" name="device" maxlength="40">
+      </div>
+      <div class="stack">
+        <label class="label" for="ps">{{ t('pair.folder') }}</label>
+        <select class="field" id="ps" name="share" required>
+          {% for s in catalog_shares %}<option value="{{ s.row.id }}">{{ s.row.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="pair-send">
+        <button class="btn btn-primary" type="submit" {{ 'disabled' if not catalog_shares }}>{{ t('pair.send') }}</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel-card block">
+    <h2 class="card-h">{{ t('store.devices') }} <span class="chip mono">{{ devices | length }}</span></h2>
+    {% if devices %}
+    <div class="tablewrap">
+      <table class="list">
+        <thead><tr><th>{{ t('pair.friend') }}</th><th>{{ t('store.device') }}</th><th>{{ t('adm.last_seen') }}</th><th></th></tr></thead>
+        <tbody>
+        {% for d in devices %}
+          <tr>
+            <td class="name">👤 {{ d.user_name }}</td>
+            <td>📱 {{ d.label }}</td>
+            <td class="mono">{{ fmt_time(d.last_seen) or t('adm.never') }}</td>
+            <td class="right">
+              <form method="post" action="/devices/{{ d.id }}/delete">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="btn btn-small btn-danger" type="submit" data-confirm="{{ t('adm.confirm_delete') }}">{{ t('store.remove') }}</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">{{ t('store.devices_hint', n=max_devices) }}</p>
+    {% else %}
+    <div class="empty">{{ t('store.no_devices') }}</div>
+    {% endif %}
+  </section>
+
+  <details class="panel-card block help">
+    <summary class="card-h">{{ t('store.update_title') }}</summary>
+    <ol class="plain-steps">
+      <li>{{ t('store.u1') }}</li>
+      <li>{{ t('store.u2') }}</li>
+      <li>{{ t('store.u3') }}</li>
+    </ol>
+  </details>
+</main>
+{% endblock %}

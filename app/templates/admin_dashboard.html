@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('nav.overview') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  {% if msg %}<div class="notice {{ 'bad' if msg.startswith('adm.err') or msg == 'adm.bad_request' else 'ok' }}" role="status">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <h1>{{ t('dash.hello', name=admin_name) }}</h1>
+    <p>{{ t('dash.intro') }}</p>
+  </section>
+
+  <!-- Schnellaktionen -->
+  <div class="quick">
+    <a class="quick-item" href="/links">
+      <span class="qi-icon" aria-hidden="true">🔗</span>
+      <span><strong>{{ t('dash.q_share') }}</strong><span class="dim small">{{ t('dash.q_share_hint') }}</span></span>
+    </a>
+    <a class="quick-item" href="/selfstore">
+      <span class="qi-icon" aria-hidden="true">📲</span>
+      <span><strong>{{ t('dash.q_pair') }}</strong><span class="dim small">{{ t('dash.q_pair_hint') }}</span></span>
+    </a>
+    <a class="quick-item" href="/friends">
+      <span class="qi-icon" aria-hidden="true">👤</span>
+      <span><strong>{{ t('dash.q_friend') }}</strong><span class="dim small">{{ t('dash.q_friend_hint') }}</span></span>
+    </a>
+    <a class="quick-item" href="/folders">
+      <span class="qi-icon" aria-hidden="true">📁</span>
+      <span><strong>{{ t('dash.q_folder') }}</strong><span class="dim small">{{ t('dash.q_folder_hint') }}</span></span>
+    </a>
+  </div>
+
+  {% if todo %}
+  <section class="panel-card block todo">
+    <h2 class="card-h">{{ t('dash.todo') }}</h2>
+    <ul class="todo-list">
+      {% for key, href in todo %}
+      <li>{% if href %}<a href="{{ href }}">{{ t(key) }} →</a>{% else %}{{ t(key) }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <!-- Zahlen -->
+  <div class="stats">
+    <a class="stat" href="/friends">
+      <div class="num">{{ stats.friends }}</div>
+      <div class="cap label">{{ t('nav.friends') }}{% if stats.friends_blocked %} · {{ stats.friends_blocked }} {{ t('adm.locked') }}{% endif %}</div>
+    </a>
+    <a class="stat" href="/selfstore">
+      <div class="num">{{ stats.devices }}</div>
+      <div class="cap label">{{ t('adm.devices') }}</div>
+    </a>
+    <a class="stat" href="/folders">
+      <div class="num">{{ stats.folders }}</div>
+      <div class="cap label">{{ t('nav.folders') }} · {{ stats.files }} {{ t('adm.files') }}</div>
+    </a>
+    <a class="stat" href="/links">
+      <div class="num">{{ stats.links }}</div>
+      <div class="cap label">{{ t('links.active') }}</div>
+    </a>
+    <div class="stat">
+      <div class="num">{{ stats.opened_7d }}</div>
+      <div class="cap label">{{ t('dash.opened_7d') }}</div>
+    </div>
+    <div class="stat {{ 'warn' if disk and disk.used_pct >= 90 }}">
+      <div class="num">{{ fmt_size(stats.files_bytes + stats.link_bytes) }}</div>
+      <div class="cap label">{{ t('dash.storage') }}{% if disk %} · {{ fmt_size(disk.free) }} {{ t('dash.free') }}{% endif %}</div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <!-- Aktivitaet -->
+    <section class="panel-card">
+      <h2 class="card-h">{{ t('dash.activity') }}</h2>
+      {% if events %}
+      <ul class="events">
+        {% for e in events %}
+        <li>
+          <span class="mono dim small">{{ fmt_time(e.ts) }}</span>
+          <span>{{ t('ev.' ~ e.kind) }}{% if e.detail %} <span class="dim">· {{ e.detail }}</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty">{{ t('dash.no_activity') }}</div>
+      {% endif %}
+    </section>
+
+    <!-- Bald ablaufende Links -->
+    <section class="panel-card">
+      <h2 class="card-h">{{ t('dash.expiring') }}</h2>
+      {% if expiring %}
+      <ul class="events">
+        {% for l in expiring %}
+        <li>
+          <span class="mono dim small">⏱ {{ fmt_time(l.expires_at) }}</span>
+          <a href="/links">{{ l.note or l.filename }}</a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty">{{ t('links.none') }}</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <p class="foot mono">{{ app_name }} {{ version }}</p>
+</main>
+{% endblock %}

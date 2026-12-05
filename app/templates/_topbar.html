@@ -5,9 +5,12 @@
       <span class="self">Self</span><span class="rest">File</span>
     </a>
     {% if admin %}
-    <nav class="nav" aria-label="{{ t('adm.title') }}">
+    <nav class="nav mainnav" aria-label="{{ t('adm.title') }}">
       <a href="/" class="{{ 'active' if active == 'home' }}">{{ t('nav.overview') }}</a>
+      <a href="/folders" class="{{ 'active' if active == 'folders' }}">{{ t('nav.folders') }}</a>
+      <a href="/friends" class="{{ 'active' if active == 'friends' }}">{{ t('nav.friends') }}</a>
       <a href="/links" class="{{ 'active' if active == 'links' }}">{{ t('links.title') }}</a>
+      <a href="/selfstore" class="{{ 'active' if active == 'selfstore' }}">SelfStore</a>
     </nav>
     <div class="spacer"></div>
     <details class="menu">
@@ -16,6 +19,7 @@
       </summary>
       <div class="menu-panel" role="menu">
         {% if admin_name %}<div class="menu-head"><span class="label">{{ t('nav.signed_in') }}</span><strong>{{ admin_name }}</strong></div>{% endif %}
+        <a class="menu-item" href="/settings" role="menuitem"><span>{{ t('nav.settings') }}</span></a>
         <a class="menu-item" href="/_2fa" role="menuitem">
           <span>{{ t('tfa.title') }}</span>
           {% if tfa_on %}<span class="pill ok">{{ t('adm.active') }}</span>{% else %}<span class="pill none">{{ t('tfa.off') }}</span>{% endif %}
