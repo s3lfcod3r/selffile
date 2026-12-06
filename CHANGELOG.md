@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.6.3 · Dec 2026 🔒
+- 🇬🇧 Security: creating the first admin account needs a one-time setup code from the container log; signing out in the browser really ends that session (a copied cookie no longer works); too many wrong passwords now only lock a share link instead of deleting its files – a new password unlocks it; optional `ADMIN_NETS` limits the admin page to your own networks.
+- 🇩🇪 Sicherheit: Das erste Verwalter-Konto braucht einen einmaligen Einrichtungscode aus dem Container-Log; Abmelden im Browser beendet die Sitzung wirklich (ein kopiertes Cookie gilt nicht mehr); zu viele falsche Passwörter sperren einen Teilen-Link nur noch, statt seine Dateien zu löschen – ein neues Passwort gibt ihn wieder frei; optional begrenzt `ADMIN_NETS` die Verwaltung auf die eigenen Netze.
+
 ## 0.6.2 · Dec 2026
 - 🇬🇧 Admin: you stay signed in (session renews itself, up to a year – signing out, password or 2FA changes still end it), and the admin page only answers clients from the home network / VPN.
 - 🇩🇪 Verwaltung: Du bleibst angemeldet (die Sitzung verlängert sich selbst, bis zu einem Jahr – Abmelden, Passwort- oder 2FA-Wechsel beenden sie weiterhin), und die Verwaltung antwortet nur noch Geräten aus dem Heimnetz / VPN.

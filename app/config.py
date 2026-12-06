@@ -3,7 +3,7 @@ import ipaddress
 import os
 
 APP_NAME = "SelfFile"
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 FILES_DIR = os.path.join(DATA_DIR, "files")
@@ -29,6 +29,15 @@ TRUSTED_PROXIES = [
 # Verwaltung nur von privaten Adressen (Heimnetz/VPN). Nur abschalten, wenn
 # du genau weisst, warum (z. B. Verwaltung bewusst hinter eigenem Schutz).
 ADMIN_ALLOW_PUBLIC = os.environ.get("ADMIN_ALLOW_PUBLIC", "") == "1"
+
+# Optional enger: nur diese Netze duerfen in die Verwaltung (z. B. "192.168.1.0/24,10.8.0.0/24").
+# Leer = alle privaten Adressen. Schliesst u. a. Dockers internen Zwischen-Proxy aus,
+# ueber den IPv6-Anfragen mit einer internen Absenderadresse ankommen koennen.
+ADMIN_NETS = [
+    ipaddress.ip_network(p.strip(), strict=False)
+    for p in os.environ.get("ADMIN_NETS", "").split(",")
+    if p.strip()
+]
 
 # Zusaetzliche Namen, unter denen die Verwaltung aufgerufen werden darf
 # (Standard: nur ueber IP-Adresse, Schutz gegen DNS-Rebinding).

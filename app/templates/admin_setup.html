@@ -11,6 +11,9 @@
     <p class="hint">{{ t('adm.setup_hint') }}</p>
     {% if error %}<div class="notice bad" role="alert">{{ t(error) }}</div>{% endif %}
     <form method="post" action="/_setup" class="stack">
+      <label class="label" for="c">{{ t('adm.setup_code') }}</label>
+      <input class="field mono" id="c" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <span class="hint">{{ t('adm.setup_code_hint') }}</span>
       <label class="label" for="u">{{ t('login.user') }}</label>
       <input class="field" id="u" name="username" autocomplete="username" autocapitalize="none" required>
       <label class="label" for="p">{{ t('login.password') }}</label>

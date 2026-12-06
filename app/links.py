@@ -22,7 +22,10 @@ def expires_for(valid_key: str, now: int) -> int:
     seconds = VALIDITY.get(valid_key, VALIDITY["7d"])
     return FOREVER if seconds is None else now + seconds
 MAX_DL = {"1": 1, "5": 5, "0": 0}  # 0 = unbegrenzt bis zum Ablauf
-LINK_FAIL_LIMIT = 20  # so viele falsche Passwoerter, dann ist der Link verbrannt
+# So viele falsche Passwoerter, dann ist der Link gesperrt. Die Dateien bleiben
+# liegen: mit neuem Passwort in der Verwaltung laesst er sich wieder freigeben
+# (sonst koennte jeder, der die Adresse kennt, die Datei loeschen lassen).
+LINK_FAIL_LIMIT = 20
 GRANT_MAX_AGE = 60 * 60     # eine Freischaltung erlaubt 1 Stunde lang Fortsetzen
 DONE_GRACE = 60 * 60        # aufgebrauchter Link: Datei erst nach 1 Stunde loeschen (laufender Download)
 UPLOAD_GRACE = 6 * 60 * 60  # Eintrag ohne Datei: so lange gilt er als "Upload laeuft noch"
@@ -74,14 +77,19 @@ def is_usable(link, now: float | None = None) -> bool:
     return has_files(link)
 
 
+def is_locked(link, now: float | None = None) -> bool:
+    """Nur wegen zu vieler falscher Passwoerter gesperrt (sonst noch gueltig)?"""
+    if link["failures"] < LINK_FAIL_LIMIT:
+        return False
+    return is_usable({**dict(link), "failures": 0}, now)
+
+
 def is_dead(link, now: float) -> bool:
     """Darf samt Datei geloescht werden? Mit Schonfrist, damit ein gerade
     laufender letzter Download oder ein laufender Upload nicht abreisst."""
     if not has_files(link):
         return link["created_at"] < now - UPLOAD_GRACE
     if link["expires_at"] <= now - 60:
-        return True
-    if link["failures"] >= LINK_FAIL_LIMIT:
         return True
     if link["max_downloads"] and link["downloads"] >= link["max_downloads"]:
         return link["last_claim_at"] < now - DONE_GRACE

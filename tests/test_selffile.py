@@ -1,7 +1,7 @@
 import json
 
 from app import db, i18n, security
-from tests.conftest import basic, csrf_of, new_friend, put_file
+from tests.conftest import basic, csrf_of, new_friend, put_file, setup_form
 
 
 def _setup_share(admin_client, name="apps"):
@@ -161,7 +161,7 @@ def test_admin_requires_login(env):
     from starlette.testclient import TestClient
     from app import admin
     c = TestClient(admin.create_app())
-    c.post("/_setup", data={"username": "admin", "password": "geheim-123456", "password2": "geheim-123456"})
+    c.post("/_setup", data=setup_form())
     c2 = TestClient(admin.create_app())
     r = c2.post("/folders", data={"name": "x"}, follow_redirects=False)
     assert r.status_code == 303 and db.get_share("x") is None
@@ -171,8 +171,34 @@ def test_setup_only_once(admin_client, env):
     from starlette.testclient import TestClient
     from app import admin
     c = TestClient(admin.create_app())
-    c.post("/_setup", data={"username": "boese", "password": "xxxxxxxxxxxxxx", "password2": "xxxxxxxxxxxxxx"})
+    c.post("/_setup", data=setup_form("boese", "xxxxxxxxxxxxxx"))
     assert db.get_admin()["username"] == "admin"
+
+
+def test_setup_needs_code_from_log(env):
+    from starlette.testclient import TestClient
+    from app import admin, admin_auth
+    c = TestClient(admin.create_app())
+    assert 'name="code"' in c.get("/").text
+    data = setup_form()
+    for bad in ("", "falsch-falsch"):
+        r = c.post("/_setup", data={**data, "code": bad})
+        assert r.status_code == 403 and db.get_admin() is None
+    # Leerzeichen/Grossschreibung beim Abtippen schaden nicht
+    r = c.post("/_setup", data={**data, "code": " " + data["code"].upper() + " "}, follow_redirects=False)
+    assert r.status_code == 303 and db.get_admin()["username"] == "admin"
+    assert admin_auth._setup_code is None  # nach Gebrauch verworfen
+
+
+def test_setup_code_brute_force_locked(env):
+    from starlette.testclient import TestClient
+    from app import admin
+    c = TestClient(admin.create_app())
+    data = setup_form()
+    for _ in range(5):
+        c.post("/_setup", data={**data, "code": "raten-raten"})
+    r = c.post("/_setup", data=data)  # selbst der richtige Code hilft in der Sperre nicht
+    assert r.status_code == 429 and db.get_admin() is None
 
 
 def test_csrf_required(admin_client):
@@ -264,6 +290,18 @@ def test_logout_is_post_only(public_client):
     r = public_client.get("/_logout", follow_redirects=False)
     assert "set-cookie" not in r.headers  # GET meldet nicht ab (kein <img>-Trick)
     assert public_client.post("/_logout", follow_redirects=False).status_code == 303
+
+
+def test_friend_logout_kills_copied_cookie(admin_client, public_client):
+    sid = _setup_share(admin_client)
+    pw = new_friend(admin_client, "anna", [sid])
+    r = public_client.post("/_login", data={"username": "anna", "password": pw}, follow_redirects=False)
+    assert r.status_code == 303
+    stolen = public_client.cookies.get("sf_session")
+    assert "anna" in public_client.get("/").text
+    public_client.post("/_logout", follow_redirects=False)
+    public_client.cookies.set("sf_session", stolen)          # gestohlene Kopie wieder einsetzen
+    assert "anna" not in public_client.get("/").text
 
 
 # --- Geraet per Code verbinden ---------------------------------------------
@@ -627,6 +665,24 @@ def test_link_wrong_password_and_lockout(admin_client, https_client, monkeypatch
     for _ in range(5):
         _open_link(https_client, token, "falsch")
     assert _open_link(https_client, token, pw).status_code == 429
+
+
+def test_link_burned_is_locked_not_deleted(admin_client, https_client, monkeypatch):
+    import os, time as _t
+    from app import links
+    token, pw = _make_link(admin_client, monkeypatch)
+    link = db.get_link_by_token(token)
+    db.x("UPDATE links SET failures = ? WHERE id = ?", (links.LINK_FAIL_LIMIT, link["id"]))
+    assert _open_link(https_client, token, pw).status_code == 404     # gesperrt
+    # Fremde koennen die Datei so nicht loeschen lassen
+    assert links.cleanup(now=_t.time() + 3700) == 0
+    assert os.path.isfile(links.file_path(link["id"], 0))
+    page = admin_client.get("/links").text
+    assert f"/links/{link['id']}/password" in page                  # Freigeben per neuem Passwort
+    r = admin_client.post(f"/links/{link['id']}/password",
+                          data={"csrf": csrf_of(admin_client), "password": "neues-pw-1"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert _open_link(https_client, token, "neues-pw-1").status_code == 200
 
 
 def test_link_download_needs_unlock(admin_client, https_client, monkeypatch):
@@ -1054,3 +1110,21 @@ def test_admin_only_from_private_addresses(env):
     assert c.get("/").status_code == 403
     c2 = TestClient(admin.create_app(), client=("192.168.1.65", 50000))
     assert c2.get("/").status_code == 200
+
+
+def test_testclient_name_is_not_home_network():
+    from app import admin_auth
+    # Die Test-Ausnahme lebt nur in conftest - der echte Waechter kennt sie nicht.
+    assert not admin_auth.peer_is_local("testclient")
+
+
+def test_admin_nets_narrow_access(env, monkeypatch):
+    import ipaddress
+    from starlette.testclient import TestClient
+    from app import admin, admin_auth, config
+    monkeypatch.setattr(config, "ADMIN_NETS", [ipaddress.ip_network("192.168.1.0/24")])
+    assert admin_auth.peer_is_local("192.168.1.65") and admin_auth.peer_is_local("127.0.0.1")
+    assert not admin_auth.peer_is_local("172.17.0.1")   # Dockers Zwischen-Proxy (z. B. IPv6)
+    assert not admin_auth.peer_is_local("10.8.0.2")
+    assert TestClient(admin.create_app(), client=("172.17.0.1", 50000)).get("/").status_code == 403
+    assert TestClient(admin.create_app(), client=("192.168.1.65", 50000)).get("/").status_code == 200

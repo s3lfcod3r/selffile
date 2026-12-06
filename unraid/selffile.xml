@@ -25,6 +25,7 @@
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/selffile" Mode="rw" Description="Database, key and files" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/selffile</Config>
   <Config Name="Public address" Target="PUBLIC_URL" Default="" Mode="{3}" Description="e.g. https://files.example.com (required for share links and device pairing)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Trusted reverse proxy" Target="TRUSTED_PROXIES" Default="" Mode="{3}" Description="IP of your reverse proxy; only it may set X-Forwarded-For" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Admin networks" Target="ADMIN_NETS" Default="" Mode="{3}" Description="Optional: only these networks may open the admin page, e.g. 192.168.1.0/24 (empty = all private addresses)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Max. upload (MB)" Target="MAX_UPLOAD_MB" Default="2048" Mode="{3}" Description="Largest file you can upload" Type="Variable" Display="advanced" Required="false" Mask="false">2048</Config>
   <Config Name="Time zone" Target="TZ_NAME" Default="Europe/Berlin" Mode="{3}" Description="Time zone for displayed times" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Berlin</Config>
 </Container>

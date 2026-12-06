@@ -147,6 +147,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'friend'")
         # Bisher per Code angelegte Nutzer (haben Geraete) sind SelfStore-Nutzer.
         conn.execute("UPDATE users SET kind = 'store' WHERE id IN (SELECT DISTINCT user_id FROM devices)")
+    if "epoch" not in user_cols:
+        # +1 beim Abmelden im Browser = alte Sitzungs-Cookies dieses Freundes ungueltig.
+        conn.execute("ALTER TABLE users ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0")
     # SelfStore-Nutzer haben NIE ein gueltiges Konto-Passwort (auch nach Migration).
     conn.execute("UPDATE users SET pw_hash = '!no-login' WHERE kind = 'store' AND pw_hash != '!no-login'")
     share_cols = {r[1] for r in conn.execute("PRAGMA table_info(shares)")}
@@ -260,6 +263,10 @@ def get_user_by_name(name: str):
 def create_user(name: str, pw_hash: str, kind: str = "friend") -> int:
     return x("INSERT INTO users (name, pw_hash, created_at, kind) VALUES (?, ?, ?, ?)",
              (name, pw_hash, int(time.time()), kind))
+
+
+def bump_user_epoch(user_id: int) -> None:
+    x("UPDATE users SET epoch = epoch + 1 WHERE id = ?", (user_id,))
 
 
 def set_user_password(user_id: int, pw_hash: str) -> None:

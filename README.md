@@ -6,7 +6,7 @@
 *Ein kleiner, gehärteter Datei-Server zum Teilen mit Freunden — ein Login pro Freund, Teilen-Links, die sich selbst löschen.*
 
 [![Build](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml)
-![Version](https://img.shields.io/badge/version-0.6.2-33A78C)
+![Version](https://img.shields.io/badge/version-0.6.3-33A78C)
 ![License](https://img.shields.io/badge/license-MIT-8A9CAA)
 ![Backend](https://img.shields.io/badge/backend-Starlette-1F7763)
 ![Web](https://img.shields.io/badge/web-Jinja2%20%2B%20vanilla%20JS-43D3AD)
@@ -111,7 +111,7 @@ curl -O https://raw.githubusercontent.com/s3lfcod3r/selffile/main/docker-compose
 docker compose up -d
 ```
 
-Open `http://<host>:8095` → create the admin account, then turn on two-step sign-in via the gear menu. Put **only port 8094** behind your reverse proxy.
+Open `http://<host>:8095` → create the admin account (the one-time **setup code** is printed in the container log), then turn on two-step sign-in via the gear menu. Put **only port 8094** behind your reverse proxy.
 
 <a id="en-unraid"></a>
 
@@ -139,6 +139,7 @@ Environment variables (no prefix).
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Lockout against password guessing |
 | `ADMIN_HOSTS` | – | – | Extra host names allowed for the admin page (default: IP addresses only) |
 | `ADMIN_ALLOW_PUBLIC` | – | – | `1` = admin page also answers non-private addresses (not recommended) |
+| `ADMIN_NETS` | – | – | Only these networks may open the admin page, e.g. `192.168.1.0/24,10.8.0.0/24` (default: all private addresses) |
 | `PAIR_ENDPOINT` | – | SelfStore relay | Pairing relay for “connect by code” |
 | `TZ_NAME` | – | `Europe/Berlin` | Time zone for displayed times |
 | `PUBLIC_PORT` / `ADMIN_PORT` | – | `8094` / `8095` | Ports inside the container |
@@ -304,7 +305,7 @@ curl -O https://raw.githubusercontent.com/s3lfcod3r/selffile/main/docker-compose
 docker compose up -d
 ```
 
-`http://<host>:8095` öffnen → Verwalter-Konto anlegen, danach über das Zahnrad-Menü die 2-Wege-Anmeldung einschalten. **Nur Port 8094** hinter den Reverse-Proxy stellen.
+`http://<host>:8095` öffnen → Verwalter-Konto anlegen (den einmaligen **Einrichtungscode** zeigt das Container-Log), danach über das Zahnrad-Menü die 2-Wege-Anmeldung einschalten. **Nur Port 8094** hinter den Reverse-Proxy stellen.
 
 <a id="de-unraid"></a>
 
@@ -332,6 +333,7 @@ Umgebungsvariablen (ohne Präfix).
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Sperre gegen Passwort-Raten |
 | `ADMIN_HOSTS` | – | – | Zusätzliche Hostnamen für die Verwaltung (Standard: nur IP-Adressen) |
 | `ADMIN_ALLOW_PUBLIC` | – | – | `1` = Verwaltung antwortet auch nicht-privaten Adressen (nicht empfohlen) |
+| `ADMIN_NETS` | – | – | Nur diese Netze dürfen in die Verwaltung, z. B. `192.168.1.0/24,10.8.0.0/24` (Standard: alle privaten Adressen) |
 | `PAIR_ENDPOINT` | – | SelfStore-Dienst | Pairing-Dienst für „per Code verbinden" |
 | `TZ_NAME` | – | `Europe/Berlin` | Zeitzone für angezeigte Zeiten |
 | `PUBLIC_PORT` / `ADMIN_PORT` | – | `8094` / `8095` | Ports im Container |

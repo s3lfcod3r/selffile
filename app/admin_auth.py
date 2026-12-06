@@ -4,8 +4,11 @@ Die Verwaltung laeuft auf einem eigenen Port, der nur im Heimnetz/VPN
 erreichbar ist. Trotzdem: eigener Login, optional TOTP, CSRF-Schutz,
 Sperre gegen Raten und Host-Waechter gegen DNS-Rebinding.
 """
+import hmac
 import ipaddress
 import json
+import logging
+import threading
 import time
 
 from starlette.concurrency import run_in_threadpool
@@ -53,17 +56,53 @@ class AdminHostGuard(BaseHTTPMiddleware):
 
 
 def peer_is_local(peer: str) -> bool:
-    """Privat (Heimnetz, VPN), Loopback oder Link-Local. Bewusst die direkte
-    Gegenstelle - X-Forwarded-For zaehlt hier nicht."""
-    if peer in ("testclient",):
-        return True
+    """Privat (Heimnetz, VPN), Loopback oder Link-Local - bzw. nur ADMIN_NETS,
+    wenn gesetzt. Bewusst die direkte Gegenstelle - X-Forwarded-For zaehlt hier nicht."""
     try:
         ip = ipaddress.ip_address(peer)
     except ValueError:
         return False
     if ip.version == 6 and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return ip.is_private or ip.is_loopback or ip.is_link_local
+    if ip.is_loopback:
+        return True
+    if config.ADMIN_NETS:
+        return any(ip in net for net in config.ADMIN_NETS)
+    return ip.is_private or ip.is_link_local
+
+
+# --- Einrichtungscode -------------------------------------------------------
+# Solange es kein Verwalter-Konto gibt, darf es nur anlegen, wer den Code aus
+# dem Container-Log kennt - nicht einfach jedes Geraet im Heimnetz.
+
+_setup_code: str | None = None
+_setup_lock = threading.Lock()
+
+
+def setup_code() -> str:
+    global _setup_code
+    with _setup_lock:
+        if _setup_code is None:
+            _setup_code = security.generate_password()
+        return _setup_code
+
+
+def announce_setup_code() -> None:
+    """Beim Start ins Log schreiben, falls noch kein Verwalter existiert."""
+    if not db.get_admin():
+        logging.getLogger("selffile").warning(
+            "Noch kein Verwalter-Konto. Einrichtungscode fuer die Verwaltung: %s", setup_code())
+
+
+def setup_code_ok(sent: str) -> bool:
+    given = "".join(sent.split()).lower()
+    return bool(given) and hmac.compare_digest(given.encode(), setup_code().encode())
+
+
+def clear_setup_code() -> None:
+    global _setup_code
+    with _setup_lock:
+        _setup_code = None
 
 
 def _renew_session(request, response) -> None:
@@ -207,6 +246,12 @@ def register(app, dashboard) -> None:
         if db.get_admin():
             return back("/")
         form = await request.form()
+        ip = web.ip_of(request)
+        if not security.try_attempt(ip):
+            return web.render(request, "admin_setup.html", {"error": "login.locked"}, status=429)
+        if not setup_code_ok(str(form.get("code", ""))):
+            return web.render(request, "admin_setup.html", {"error": "adm.setup_code_wrong"}, status=403)
+        security.refund(ip)
         username = str(form.get("username", "")).strip()
         pw, pw2 = str(form.get("password", "")), str(form.get("password2", ""))
         error = None
@@ -221,6 +266,7 @@ def register(app, dashboard) -> None:
         pw_hash = await run_in_threadpool(security.hash_password_limited, pw)
         if not db.create_admin(username, pw_hash):
             return back("/")
+        clear_setup_code()
         resp = back("/")
         set_admin_cookie(resp, request, db.get_admin())
         return resp

@@ -5,7 +5,7 @@ import re
 import pytest
 from starlette.testclient import TestClient
 
-from app import config, db, security
+from app import admin_auth, config, db, security
 
 
 @pytest.fixture()
@@ -17,17 +17,25 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "FAIL_LIMIT", 5)
     db.reset_for_tests()
     security.reset_for_tests()
+    admin_auth.clear_setup_code()
+    # Starlettes TestClient meldet sich als Absender "testclient" (keine IP):
+    # nur in Tests als Heimnetz werten, im echten Betrieb gibt es das nicht.
+    real = admin_auth.peer_is_local
+    monkeypatch.setattr(admin_auth, "peer_is_local", lambda p: p == "testclient" or real(p))
     db.connect()
     yield tmp_path
     db.reset_for_tests()
+
+
+def setup_form(username="admin", password="geheim-123456") -> dict:
+    return {"code": admin_auth.setup_code(), "username": username, "password": password, "password2": password}
 
 
 @pytest.fixture()
 def admin_client(env):
     from app import admin
     c = TestClient(admin.create_app(), base_url="http://testserver")
-    r = c.post("/_setup", data={"username": "admin", "password": "geheim-123456", "password2": "geheim-123456"},
-               follow_redirects=False)
+    r = c.post("/_setup", data=setup_form(), follow_redirects=False)
     assert r.status_code == 303
     return c
 

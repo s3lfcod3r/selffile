@@ -118,14 +118,28 @@ def authenticate(request: Request) -> AuthResult:
             security.burn_time_limited(pw)
         return AuthResult(tried=True)
 
-    sess = security.read_session(request.cookies.get(COOKIE), "user")
-    if sess:
-        user = db.get_user(sess[0])
-        if (user and user["enabled"] and user["kind"] == "friend"
-                and security.session_matches(sess[1], user["pw_hash"])):
-            _touch(user["id"])
-            return AuthResult(user=user)
+    user = _session_user(request)
+    if user:
+        _touch(user["id"])
+        return AuthResult(user=user)
     return AuthResult()
+
+
+def _session_key(user) -> str:
+    # Passwortwechsel UND Abmelden (epoch) machen alte Browser-Sitzungen ungueltig.
+    return f'{user["pw_hash"]}:{user["epoch"]}'
+
+
+def _session_user(request: Request):
+    """Freund mit gueltigem Browser-Cookie oder None."""
+    sess = security.read_session(request.cookies.get(COOKIE), "user")
+    if not sess:
+        return None
+    user = db.get_user(sess[0])
+    if (user and user["enabled"] and user["kind"] == "friend"
+            and security.session_matches(sess[1], _session_key(user))):
+        return user
+    return None
 
 
 def _content_type(filename: str) -> tuple[str, bool]:
@@ -197,7 +211,7 @@ def create_app() -> App:
         if ok and user["enabled"]:
             security.refund(ip)
             resp = RedirectResponse("/", status_code=303)
-            resp.set_cookie(COOKIE, security.make_session("user", user["id"], user["pw_hash"]),
+            resp.set_cookie(COOKIE, security.make_session("user", user["id"], _session_key(user)),
                             max_age=security.SESSION_MAX_AGE, httponly=True, samesite="lax",
                             secure=_is_https(request), path="/")
             return resp
@@ -207,6 +221,11 @@ def create_app() -> App:
 
     @app.post("/_logout")
     def logout(request):
+        # Abmelden macht das Cookie wirklich ungueltig (auch eine gestohlene Kopie).
+        # SameSite=Lax: fremde Seiten koennen so niemanden abmelden.
+        user = _session_user(request)
+        if user:
+            db.bump_user_epoch(user["id"])
         resp = RedirectResponse("/", status_code=303)
         resp.delete_cookie(COOKIE, path="/")
         return resp

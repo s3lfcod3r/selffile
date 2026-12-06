@@ -485,7 +485,8 @@ def register(app) -> None:
         for link in db.list_links():
             url = f"{config.PUBLIC_URL}/s/{link['token']}"
             pw = security.unseal(link["pw_sealed"])
-            rows.append({"row": link, "usable": links.is_usable(link), "url": url, "pw": pw,
+            rows.append({"row": link, "usable": links.is_usable(link), "locked": links.is_locked(link),
+                         "url": url, "pw": pw,
                          "files": db.link_files(link["id"]), "url_pw": f"{url}#pw={pw}" if pw else None})
         c = ctx(request, "links")
         c.update({"links": rows, "new_id": _id(request.query_params.get("new")),

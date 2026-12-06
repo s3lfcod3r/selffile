@@ -4,7 +4,7 @@ import logging
 
 import uvicorn
 
-from . import admin, config, db, links, public, security
+from . import admin, admin_auth, config, db, links, public, security
 
 
 def build_servers() -> list[uvicorn.Server]:
@@ -53,6 +53,7 @@ def main() -> None:
     logging.getLogger("selffile").info(
         "%s %s: oeffentlich :%s, Verwaltung :%s", config.APP_NAME, config.VERSION,
         config.PUBLIC_PORT, config.ADMIN_PORT)
+    admin_auth.announce_setup_code()
     asyncio.run(_serve())
 
 

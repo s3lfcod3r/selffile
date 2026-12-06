@@ -74,7 +74,8 @@
           <div class="dim small mono">{{ l.files | length }} {{ t('adm.files') }} · {{ fmt_size(l.row.size) }}</div>
         </div>
         <div class="lc-chips">
-          {% if not l.usable %}<span class="pill none">{{ t('links.ended') }}</span>{% endif %}
+          {% if l.locked %}<span class="pill none" title="{{ t('links.locked_hint') }}">{{ t('links.locked') }}</span>
+          {% elif not l.usable %}<span class="pill none">{{ t('links.ended') }}</span>{% endif %}
           <span class="chip mono" title="{{ t('links.expires') }}">⏱ {{ t('links.forever') if l.row.expires_at >= forever else fmt_time(l.row.expires_at) }}</span>
           <span class="chip mono" title="{{ t('links.downloads') }}">⬇ {{ l.row.downloads }} / {{ l.row.max_downloads if l.row.max_downloads else '∞' }}</span>
         </div>
@@ -102,7 +103,10 @@
         <span class="dim small">{{ t('links.pw_gone') }}</span>
         {% endif %}
       </div>
-      <details class="lc-change">
+      {% endif %}
+      {% if l.locked %}<p class="hint">{{ t('links.locked_hint') }}</p>{% endif %}
+      {% if l.usable or l.locked %}
+      <details class="lc-change" {{ 'open' if l.locked }}>
         <summary class="small">{{ t('links.change_pw') }}</summary>
         <form method="post" action="/links/{{ l.row.id }}/password" class="form-row top-gap">
           <input type="hidden" name="csrf" value="{{ csrf }}">
