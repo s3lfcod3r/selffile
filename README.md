@@ -6,7 +6,7 @@
 *Ein kleiner, gehärteter Datei-Server zum Teilen mit Freunden — ein Login pro Freund, Teilen-Links, die sich selbst löschen.*
 
 [![Build](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml)
-![Version](https://img.shields.io/badge/version-0.6.3-33A78C)
+![Version](https://img.shields.io/badge/version-0.7.0-33A78C)
 ![License](https://img.shields.io/badge/license-MIT-8A9CAA)
 ![Backend](https://img.shields.io/badge/backend-Starlette-1F7763)
 ![Web](https://img.shields.io/badge/web-Jinja2%20%2B%20vanilla%20JS-43D3AD)
@@ -167,6 +167,7 @@ docker start selffile
 - **Lockout** per IP (IPv6 per /64); attempts are counted **before** checking, so parallel requests cannot outrun it; request bodies are size-limited.
 - Share links: 128-bit tokens, one counted download per unlock, no path escape (files are stored as `<id>/file`), HTML/SVG only served as download, strict CSP.
 - Container: Chainguard base pinned by digest, all Python packages locked, `--read-only`, `cap-drop ALL`, `no-new-privileges`, memory and PID limits.
+- **Forward-auth gate (optional):** point your reverse proxy's forward-auth at `http://<selffile>:8094/_gate`. From the internet it then only lets through existing share links, SelfStore devices and the assets of the link page; the start page and browser sign-in stay home-network / VPN only. The gate only answers your proxy (private address) and never checks passwords itself.
 - **Deliberate trade-offs:** failed logins answer `403` (not `401`) so proxies that ban on `401` do not lock out a friend who mistyped; link passwords are stored encrypted so you can copy them again; the pairing code's key part has 6 characters (SelfStore's format), the relay keeps the ciphertext for at most 3 minutes.
 
 Security update history → [CHANGELOG.md](CHANGELOG.md) (entries marked 🔒).
@@ -361,6 +362,7 @@ docker start selffile
 - **Sperre** pro IP (IPv6 pro /64); Versuche werden **vor** dem Prüfen gezählt, parallele Anfragen überholen sie also nicht; Anfragegröße begrenzt.
 - Teilen-Links: 128-Bit-Token, ein gezählter Download pro Freischaltung, kein Pfad-Ausbruch möglich (Dateien liegen als `<id>/file`), HTML/SVG nur als Download, strikte CSP.
 - Container: Chainguard-Basis per Digest festgelegt, alle Python-Pakete eingefroren, `--read-only`, `cap-drop ALL`, `no-new-privileges`, Speicher- und PID-Grenze.
+- **Forward-Auth-Prüfung (optional):** Forward-Auth deines Reverse-Proxys auf `http://<selffile>:8094/_gate` zeigen lassen. Aus dem Internet kommen dann nur noch vorhandene Teilen-Links, SelfStore-Geräte und die Dateien der Link-Seite durch; Startseite und Browser-Anmeldung gibt es nur noch im Heimnetz / VPN. Die Prüfung antwortet nur deinem Proxy (private Adresse) und prüft selbst keine Passwörter.
 - **Bewusste Abwägungen:** Fehlgeschlagene Anmeldungen antworten mit `403` (nicht `401`), damit Proxys, die bei `401` sperren, keinen Freund mit Tippfehler aussperren; Link-Passwörter liegen verschlüsselt, damit du sie später noch kopieren kannst; der Schlüsselteil des Pairing-Codes hat 6 Zeichen (SelfStore-Format), der Dienst hält den Geheimtext höchstens 3 Minuten.
 
 Verlauf der Sicherheits-Updates → [CHANGELOG.md](CHANGELOG.md) (Einträge mit 🔒).

@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.7.0 · Dec 2026 🔒
+- 🇬🇧 New forward-auth gate `/_gate` for your reverse proxy: from the internet only existing share links, SelfStore devices and the assets of the link page get through – the start page and browser sign-in stay in the home network / VPN. Optional, nothing changes until your proxy uses it.
+- 🇩🇪 Neue Forward-Auth-Prüfung `/_gate` für den Reverse-Proxy: Aus dem Internet kommen nur noch vorhandene Teilen-Links, SelfStore-Geräte und die Dateien der Link-Seite durch – Startseite und Browser-Anmeldung bleiben im Heimnetz / VPN. Optional, ohne Eintrag im Proxy ändert sich nichts.
+
 ## 0.6.3 · Dec 2026 🔒
 - 🇬🇧 Security: creating the first admin account needs a one-time setup code from the container log; signing out in the browser really ends that session (a copied cookie no longer works); too many wrong passwords now only lock a share link instead of deleting its files – a new password unlocks it; optional `ADMIN_NETS` limits the admin page to your own networks.
 - 🇩🇪 Sicherheit: Das erste Verwalter-Konto braucht einen einmaligen Einrichtungscode aus dem Container-Log; Abmelden im Browser beendet die Sitzung wirklich (ein kopiertes Cookie gilt nicht mehr); zu viele falsche Passwörter sperren einen Teilen-Link nur noch, statt seine Dateien zu löschen – ein neues Passwort gibt ihn wieder frei; optional begrenzt `ADMIN_NETS` die Verwaltung auf die eigenen Netze.

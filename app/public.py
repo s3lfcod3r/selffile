@@ -22,7 +22,7 @@ from starlette.responses import (FileResponse, JSONResponse, PlainTextResponse, 
                                  StreamingResponse)
 from starlette.staticfiles import StaticFiles
 
-from . import config, db, links, security, web
+from . import config, db, gate, links, security, web
 from .micro import App
 
 COOKIE = "sf_session"
@@ -172,6 +172,20 @@ def create_app() -> App:
     @app.get("/_health")
     def health(request):
         return JSONResponse({"ok": True})
+
+    @app.get("/_gate")
+    def forward_auth(request):
+        # Pruefdienst fuer den Reverse-Proxy (siehe gate.py). Antwortet nur
+        # einer Gegenstelle aus dem Heimnetz - sonst so, als gaebe es ihn nicht.
+        peer = request.client.host if request.client else None
+        h = request.headers
+        visitor = gate.visitor_of(peer, h.get("x-forwarded-for"), h.get("x-real-ip"))
+        if visitor is None:
+            return Response("Not found", status_code=404, media_type="text/plain")
+        uri = h.get("x-forwarded-uri")
+        ok = bool(uri) and gate.allowed(h.get("x-forwarded-method", "GET"), uri, visitor,
+                                        h.get("authorization"))
+        return Response(status_code=204 if ok else 403, headers={"Cache-Control": "no-store"})
 
     @app.get("/robots.txt")
     def robots(request):
