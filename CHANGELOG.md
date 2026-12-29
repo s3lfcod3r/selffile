@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.7.1 · Dec 2026 🔒
+- 🇬🇧 Security: the forward-auth gate trusts proxy headers only for `TRUSTED_PROXIES`; missing or invalid headers are rejected, and only the last X-Forwarded-For entry is used. OPTIONS is limited to public paths. HEAD requests for files, previews and ZIP no longer change download/preview counters and keep GET headers and 404 behavior.
+- 🇩🇪 Sicherheit: Die Forward-Auth-Prüfung vertraut Proxy-Headern nur bei `TRUSTED_PROXIES`; fehlende oder ungültige Header werden abgelehnt, und nur der letzte X-Forwarded-For-Eintrag zählt. OPTIONS gilt nur für öffentliche Pfade. HEAD bei Datei, Vorschau und ZIP verändert keine Download-/Vorschau-Zähler mehr und behält GET-Header/404-Verhalten.
+
 ## 0.7.0 · Dec 2026 🔒
 - 🇬🇧 New forward-auth gate `/_gate` for your reverse proxy: from the internet only existing share links, SelfStore devices and the assets of the link page get through – the start page and browser sign-in stay in the home network / VPN. Optional, nothing changes until your proxy uses it.
 - 🇩🇪 Neue Forward-Auth-Prüfung `/_gate` für den Reverse-Proxy: Aus dem Internet kommen nur noch vorhandene Teilen-Links, SelfStore-Geräte und die Dateien der Link-Seite durch – Startseite und Browser-Anmeldung bleiben im Heimnetz / VPN. Optional, ohne Eintrag im Proxy ändert sich nichts.

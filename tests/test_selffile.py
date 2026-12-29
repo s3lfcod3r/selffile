@@ -1128,3 +1128,177 @@ def test_admin_nets_narrow_access(env, monkeypatch):
     assert not admin_auth.peer_is_local("10.8.0.2")
     assert TestClient(admin.create_app(), client=("172.17.0.1", 50000)).get("/").status_code == 403
     assert TestClient(admin.create_app(), client=("192.168.1.65", 50000)).get("/").status_code == 200
+
+
+# --- HEAD darf downloads und Freischaltungen nicht verbrauchen ---------------
+
+def _link_state(token):
+    link = db.get_link_by_token(token)
+    grants = db.q("SELECT * FROM link_grants WHERE link_id = ? ORDER BY nonce", (link["id"],))
+    files = db.q(
+        "SELECT gf.* FROM grant_files gf JOIN link_grants g ON g.nonce = gf.nonce "
+        "WHERE g.link_id = ? ORDER BY gf.nonce, gf.idx", (link["id"],))
+    return tuple(link), [tuple(row) for row in grants], [tuple(row) for row in files]
+
+
+def test_head_does_not_consume_link_file(admin_client, https_client, monkeypatch):
+    token, pw = _make_link(admin_client, monkeypatch, content=b"Hallo Welt", name="a.txt")
+    assert _open_link(https_client, token, pw).status_code == 200
+    before = _link_state(token)
+
+    head = https_client.head(f"/s/{token}/f/0")
+    assert head.status_code == 200 and head.content == b""
+    assert head.headers["content-type"] == "text/plain; charset=utf-8"
+    assert head.headers["content-length"] == "10"
+    assert head.headers["content-disposition"] == 'attachment; filename="a.txt"'
+    assert head.headers["cache-control"] == "private, no-store"
+    assert head.headers["x-content-type-options"] == "nosniff"
+    assert _link_state(token) == before
+
+    get = https_client.get(f"/s/{token}/f/0")
+    assert get.status_code == 200 and get.content == b"Hallo Welt"
+    for name in ("content-type", "content-length", "content-disposition", "cache-control"):
+        assert get.headers.get(name) == head.headers.get(name), name
+    assert db.get_link_by_token(token)["downloads"] == 1
+    before = _link_state(token)
+    _head_404(https_client, f"/s/{token}/f/0")
+    assert _link_state(token) == before
+
+
+def test_head_does_not_consume_link_zip(admin_client, https_client, monkeypatch):
+    import io
+    import zipfile
+
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("a.txt", b"eins"), ("b.txt", b"zwei")])
+    assert _open_link(https_client, token, pw).status_code == 200
+    before = _link_state(token)
+
+    head = https_client.head(f"/s/{token}/zip")
+    assert head.status_code == 200 and head.content == b""
+    assert head.headers["content-type"] == "application/zip"
+    assert head.headers["content-disposition"] == 'attachment; filename="Fotos.zip"'
+    assert head.headers["cache-control"] == "private, no-store"
+    assert head.headers["x-content-type-options"] == "nosniff"
+    assert "content-length" not in head.headers
+    assert _link_state(token) == before
+
+    get = https_client.get(f"/s/{token}/zip")
+    assert get.status_code == 200 and get.headers["content-type"] == "application/zip"
+    for name in ("content-type", "content-length", "content-disposition", "cache-control"):
+        assert get.headers.get(name) == head.headers.get(name), name
+    z = zipfile.ZipFile(io.BytesIO(get.content))
+    assert sorted(z.namelist()) == ["a.txt", "b.txt"]
+    assert z.read("a.txt") == b"eins" and z.read("b.txt") == b"zwei"
+    assert db.get_link_by_token(token)["downloads"] == 1
+
+
+def test_head_does_not_consume_link_preview(admin_client, https_client, monkeypatch):
+    content = bytes([0x89]) + b"PNG" + b"x" * 100
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("bild.png", content)])
+    assert _open_link(https_client, token, pw).status_code == 200
+    before = _link_state(token)
+
+    head = https_client.head(f"/s/{token}/p/0")
+    assert head.status_code == 200 and head.content == b""
+    assert head.headers["content-type"] == "image/png"
+    assert head.headers["content-length"] == str(len(content))
+    assert head.headers["content-disposition"] == 'inline; filename="bild.png"'
+    assert head.headers["cache-control"] == "private, no-store"
+    assert head.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert head.headers["x-content-type-options"] == "nosniff"
+    assert _link_state(token) == before
+
+    get = https_client.get(f"/s/{token}/p/0")
+    assert get.status_code == 200 and get.content == content
+    for name in ("content-type", "content-length", "content-disposition", "cache-control",
+                 "content-security-policy"):
+        assert get.headers.get(name) == head.headers.get(name), name
+    assert db.get_link_by_token(token)["downloads"] == 1
+    assert https_client.get(f"/s/{token}/p/0").status_code == 200
+    assert https_client.get(f"/s/{token}/p/0").status_code == 200
+    before = _link_state(token)
+    _head_404(https_client, f"/s/{token}/p/0")
+    assert _link_state(token) == before
+
+
+def _head_404(client, url, **kwargs):
+    r = client.head(url, **kwargs)
+    assert r.status_code == 404, (url, r.status_code)
+    assert r.content == b""
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    return r
+
+
+def test_head_invalid_requests_keep_404_and_state(admin_client, https_client, monkeypatch):
+    import os
+    from app import links
+
+    token, pw = _make_link(admin_client, monkeypatch, content=b"Hallo Welt", name="a.txt")
+    before = _link_state(token)
+    for path in (f"/s/{token}/f/0", f"/s/{token}/p/0", f"/s/{token}/zip", "/s/ungueltig/f/0"):
+        _head_404(https_client, path)
+    assert _link_state(token) == before
+
+    assert _open_link(https_client, token, pw).status_code == 200
+    before = _link_state(token)
+    for path in (f"/s/{token}/f/999", f"/s/{token}/f/abc", f"/s/{token}/p/999", "/s/ungueltig/zip"):
+        _head_404(https_client, path)
+    assert _link_state(token) == before
+
+    os.remove(links.file_path(db.get_link_by_token(token)["id"], 0))
+    _head_404(https_client, f"/s/{token}/f/0")
+    _head_404(https_client, f"/s/{token}/zip")
+    assert _link_state(token) == before
+
+
+def test_head_range_is_read_only(admin_client, https_client, monkeypatch):
+    content = bytes(range(256)) * 10
+    token, pw = _make_link(admin_client, monkeypatch, content=content, name="a.bin")
+    assert _open_link(https_client, token, pw).status_code == 200
+    before = _link_state(token)
+
+    # Ohne bereits begonnenen Download ist Range wie bei GET nicht erlaubt.
+    _head_404(https_client, f"/s/{token}/f/0", headers={"Range": "bytes=0-9"})
+    assert _link_state(token) == before
+    assert https_client.get(f"/s/{token}/f/0").status_code == 200
+
+    before = _link_state(token)
+    head = https_client.head(f"/s/{token}/f/0", headers={"Range": "bytes=0-9"})
+    assert head.status_code == 206 and head.content == b""
+    assert head.headers["content-type"] == "application/octet-stream"
+    assert head.headers["content-length"] == "10"
+    assert head.headers["content-range"] == f"bytes 0-9/{len(content)}"
+    assert head.headers["content-disposition"] == 'attachment; filename="a.bin"'
+    assert head.headers["cache-control"] == "private, no-store"
+    assert head.headers["x-content-type-options"] == "nosniff"
+    assert _link_state(token) == before
+    _head_404(https_client, f"/s/{token}/f/0", headers={"Range": "ungueltig"})
+    assert _link_state(token) == before
+
+    get = https_client.get(f"/s/{token}/f/0", headers={"Range": "bytes=0-9"})
+    assert get.status_code == 206 and get.content == content[:10]
+    for name in ("content-type", "content-length", "content-range", "content-disposition", "cache-control"):
+        assert get.headers.get(name) == head.headers.get(name), name
+
+
+def test_head_preview_range_does_not_mutate(admin_client, https_client, monkeypatch):
+    content = bytes([0x89]) + b"PNG" + b"x" * 100
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("bild.png", content)])
+    assert _open_link(https_client, token, pw).status_code == 200
+    before = _link_state(token)
+
+    _head_404(https_client, f"/s/{token}/p/0", headers={"Range": "bytes=0-9"})
+    assert _link_state(token) == before
+    r = https_client.get(f"/s/{token}/p/0")
+    assert r.status_code == 200 and r.content == content
+
+
+def test_head_zip_after_file_download_stays_404(admin_client, https_client, monkeypatch):
+    token, pw = _make_multi_link(admin_client, monkeypatch, [("a.txt", b"eins"), ("b.txt", b"zwei")])
+    assert _open_link(https_client, token, pw).status_code == 200
+    assert https_client.get(f"/s/{token}/f/0").status_code == 200
+    before = _link_state(token)
+
+    _head_404(https_client, f"/s/{token}/zip")
+    assert _link_state(token) == before

@@ -3,7 +3,9 @@
 Der Proxy fragt vor jeder Anfrage GET /_gate und schickt die Anfrage des
 Besuchers in X-Forwarded-Method / X-Forwarded-Uri / X-Forwarded-For mit.
 204 = durchlassen, 403 = abweisen (was der Proxy dann daraus macht, z. B. eine
-Fehlerseite oder einen Koeder, entscheidet der Proxy).
+Fehlerseite oder einen Koeder, entscheidet der Proxy). Beantwortet wird nur ein
+in TRUSTED_PROXIES eintragener Proxy - dessen Forwarded-Header gelten dann als
+echt, jeder andere Absender erhaelt kein Ergebnis.
 
 Durch geht von aussen nur, was SelfFile oeffentlich wirklich braucht:
 - Teilen-Links /s/<token>..., wenn es den Link gibt,
@@ -47,14 +49,18 @@ def is_home(value: str | None) -> bool:
 
 
 def visitor_of(peer: str | None, forwarded_for: str | None, real_ip: str | None) -> str | None:
-    """Echter Besucher laut Proxy. Nur einer Gegenstelle aus dem Heimnetz glauben."""
-    if not is_home(peer):
+    """Echter Besucher laut Proxy. Forwarded-Header nur von eingetragenen
+    Proxys (TRUSTED_PROXIES, wie security.client_ip) glauben - bei jedem
+    anderen Absender fail-closed: None, das Gate antwortet nicht."""
+    if not security.from_trusted_proxy(peer):
         return None
-    for cand in (real_ip, (forwarded_for or "").split(",")[-1]):
-        ip = _ip(cand)
-        if ip:
-            return str(ip)
-    return peer
+    ip = _ip(real_ip)
+    if ip:
+        return str(ip)
+    ip = _ip((forwarded_for or "").rsplit(",", 1)[-1])
+    if ip:
+        return str(ip)
+    return None
 
 
 def _clean_path(uri: str) -> str | None:
@@ -77,10 +83,19 @@ def allowed(method: str, uri: str, visitor: str | None, auth_header: str | None)
     if visitor and is_home(visitor):
         return True
     method = (method or "").upper()
-    if method == "OPTIONS":
-        return True
     path = _clean_path(uri)
     if path is None:
+        return False
+    if method == "OPTIONS":
+        # Preflight nur fuer oeffentlich lesbare Pfade (Assets, vorhandene
+        # Link-Seiten); geschuetzte Pfade und Dateizugriff mit Anmeldung
+        # bleiben gesperrt - ein Preflight traegt keine Anmeldung.
+        if path in _ALWAYS or _STATIC_PATH.match(path):
+            return True
+        for rx, _methods in _LINK_PATHS:
+            m = rx.match(path)
+            if m:
+                return db.get_link_by_token(m.group(1)) is not None
         return False
     if path in _ALWAYS or _STATIC_PATH.match(path):
         return method in _READ

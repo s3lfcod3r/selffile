@@ -356,20 +356,28 @@ def set_link_meta(link_id: int, title: str, size: int) -> None:
     x("UPDATE links SET filename = ?, size = ? WHERE id = ?", (title, size, link_id))
 
 
-def grant_take_file(nonce: str, idx: int, size: int = 0) -> bool:
+def grant_take_file(nonce: str, idx: int, size: int = 0, read_only: bool = False) -> bool:
     """Datei fuer diese Freischaltung als komplett geladen markieren.
-    False = wurde mit dieser Freischaltung schon komplett geladen."""
+    False = wurde mit dieser Freischaltung schon komplett geladen.
+    read_only prueft nur, ohne einzufuegen."""
     with _lock:
+        if read_only:
+            return not bool(connect().execute(
+                "SELECT 1 FROM grant_files WHERE nonce = ? AND idx = ?", (nonce, idx)).fetchone())
         cur = connect().execute("INSERT OR IGNORE INTO grant_files (nonce, idx, served) VALUES (?, ?, ?)",
                                 (nonce, idx, size))
         return cur.rowcount == 1
 
 
-def grant_add_served(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
+def grant_add_served(nonce: str, idx: int, nbytes: int, cap: int, read_only: bool = False) -> bool:
     """Fortsetzen: nur fuer schon begonnene Dateien und nur bis zur Obergrenze
     an insgesamt ausgelieferten Bytes (sonst liesse sich per Range alles
-    beliebig oft neu laden)."""
+    beliebig oft neu laden). read_only prueft dieselbe Bedingung ohne UPDATE."""
     with _lock:
+        if read_only:
+            return bool(connect().execute(
+                "SELECT 1 FROM grant_files WHERE nonce = ? AND idx = ? AND served + ? <= ?",
+                (nonce, idx, nbytes, cap)).fetchone())
         cur = connect().execute(
             "UPDATE grant_files SET served = served + ? WHERE nonce = ? AND idx = ? AND served + ? <= ?",
             (nbytes, nonce, idx, nbytes, cap))
@@ -379,11 +387,16 @@ def grant_add_served(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
 PREVIEW_OFFSET = 1_000_000  # eigener Zaehler fuer Vorschauen in grant_files
 
 
-def grant_preview(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
+def grant_preview(nonce: str, idx: int, nbytes: int, cap: int, read_only: bool = False) -> bool:
     """Vorschau-Bytes pro Freischaltung und Bild begrenzen (ein paar Mal ansehen
-    ja, beliebig oft herunterladen nein)."""
+    ja, beliebig oft herunterladen nein). read_only prueft ohne INSERT/UPDATE."""
     with _lock:
         c = connect()
+        if read_only:
+            row = c.execute(
+                "SELECT COALESCE((SELECT served FROM grant_files WHERE nonce = ? AND idx = ?), 0) + ? <= ?",
+                (nonce, idx + PREVIEW_OFFSET, nbytes, cap)).fetchone()
+            return bool(row[0])
         c.execute("INSERT OR IGNORE INTO grant_files (nonce, idx, served) VALUES (?, ?, 0)",
                   (nonce, idx + PREVIEW_OFFSET))
         cur = c.execute("UPDATE grant_files SET served = served + ? WHERE nonce = ? AND idx = ? AND served + ? <= ?",
@@ -429,13 +442,24 @@ def create_grant(nonce: str, link_id: int) -> None:
     x("INSERT INTO link_grants (nonce, link_id, created_at) VALUES (?, ?, ?)", (nonce, link_id, int(time.time())))
 
 
-def use_grant(nonce: str, link_id: int, max_age: int, resume: bool = False) -> bool:
+def use_grant(nonce: str, link_id: int, max_age: int, resume: bool = False, read_only: bool = False) -> bool:
     """Download fuer diese Freischaltung erlauben. Beim ERSTEN Abruf wird
     atomar ein Download gezaehlt; spaetere Abrufe derselben Freischaltung
-    (Fortsetzen, Teilbereiche) sind frei, solange sie jung genug ist."""
+    (Fortsetzen, Teilbereiche) sind frei, solange sie jung genug ist.
+    read_only prueft dieselbe Bedingung ohne UPDATE."""
     now = int(time.time())
     with _lock:
         c = connect()
+        if read_only:
+            g = c.execute("SELECT claimed, created_at FROM link_grants WHERE nonce = ? AND link_id = ?",
+                          (nonce, link_id)).fetchone()
+            if not g or g["created_at"] < now - max_age:
+                return False
+            if g["claimed"]:
+                return resume
+            return bool(c.execute(
+                "SELECT 1 FROM links WHERE id = ? AND expires_at > ? "
+                "AND (max_downloads = 0 OR downloads < max_downloads)", (link_id, now)).fetchone())
         c.execute("BEGIN IMMEDIATE")
         try:
             g = c.execute("SELECT claimed, created_at FROM link_grants WHERE nonce = ? AND link_id = ?",

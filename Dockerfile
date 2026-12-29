@@ -1,9 +1,9 @@
 # --- Bau-Stufe: Abhaengigkeiten installieren --------------------------------
 # Chainguard/Wolfi: taeglich neu gebaut, Python + OpenSSL immer aktuell,
 # in der Regel ohne bekannte Sicherheitsluecken. Bau-Stufe mit pip/Shell.
-# Basis per Digest festgenagelt (Stand 05.12.2026, Trivy: 0 Luecken). Zum
+# Basis per Digest festgenagelt (Stand 29.12.2026, Trivy: 0 Luecken). Zum
 # Aktualisieren neuen Digest eintragen, dann Trivy-Scan.
-FROM cgr.dev/chainguard/python:latest-dev@sha256:b00f13b4fa2adacf63ae845c9189b0d124577fb3e00fc90cbe0190bb6bd9f5c3 AS build
+FROM cgr.dev/chainguard/python:latest-dev@sha256:29ce7a930c6f99ee8802abd5276cbf3e022c1e6f92990003b8c8679bd847decf AS build
 USER root
 WORKDIR /build
 COPY requirements.lock .
@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir --no-compile --only-binary=:all: --no-deps --targ
 # Kein Shell, kein Paketmanager, keine Systemwerkzeuge (mount, login, perl ...):
 # nur Python und die noetigsten Bibliotheken. Das nimmt einem Angreifer fast
 # alles, womit er nach einem Einbruch weitermachen koennte.
-FROM cgr.dev/chainguard/python:latest@sha256:a60f60d6c19d4a9244ad739fbab8927df8f885a7779bfb160f842d7970a7a334
+FROM cgr.dev/chainguard/python:latest@sha256:baf79af46c8b71fddeea2daa4a5439d44f2d2e01c6ee4702cee52cca7697ca96
 # Startet als root nur, um /data zu uebereignen - danach sofort PUID:PGID.
 USER 0
 

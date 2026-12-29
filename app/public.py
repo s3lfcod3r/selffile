@@ -175,8 +175,8 @@ def create_app() -> App:
 
     @app.get("/_gate")
     def forward_auth(request):
-        # Pruefdienst fuer den Reverse-Proxy (siehe gate.py). Antwortet nur
-        # einer Gegenstelle aus dem Heimnetz - sonst so, als gaebe es ihn nicht.
+        # Pruefdienst fuer den Reverse-Proxy (siehe gate.py). Antwortet nur dem
+        # in TRUSTED_PROXIES eingetragenen Proxy - sonst so, als gaebe es ihn nicht.
         peer = request.client.host if request.client else None
         h = request.headers
         visitor = gate.visitor_of(peer, h.get("x-forwarded-for"), h.get("x-real-ip"))
@@ -314,12 +314,13 @@ def create_app() -> App:
             return None
         return link, nonce
 
-    def _claim(link, nonce) -> bool:
+    def _claim(link, nonce, read_only: bool = False) -> bool:
         # Erster Abruf dieser Freischaltung zaehlt als EIN Download (atomar).
-        return db.use_grant(nonce, link["id"], links.GRANT_MAX_AGE, resume=True)
+        return db.use_grant(nonce, link["id"], links.GRANT_MAX_AGE, resume=True, read_only=read_only)
 
     @app.get("/s/{token}/f/{idx}")
     def link_file(request, token, idx):
+        read_only = request.method == "HEAD"
         g = _session(request, token)
         n = _small_int(idx)
         if not g or n is None:
@@ -335,11 +336,13 @@ def create_app() -> App:
             # Fortsetzen: nur eine Spanne, nur fuer mit DIESER Freischaltung schon
             # begonnene Dateien, insgesamt hoechstens ~1,5x die Dateigroesse.
             want = _range_len(rng, size)
-            if want is None or not db.grant_add_served(nonce, n, want, size * 3 // 2 + 1):
+            if want is None or not db.grant_add_served(
+                    nonce, n, want, size * 3 // 2 + 1, read_only=read_only):
                 return _invalid(request)
         else:
             # Kompletter Download: erst jetzt zaehlen, pro Freischaltung und Datei genau einmal.
-            if not _claim(link, nonce) or not db.grant_take_file(nonce, n, size):
+            if not _claim(link, nonce, read_only=read_only) or not db.grant_take_file(
+                    nonce, n, size, read_only=read_only):
                 return _invalid(request)
         ctype, _ = _content_type(meta["name"])
         return FileResponse(path, media_type=ctype, filename=meta["name"], content_disposition_type="attachment",
@@ -350,6 +353,7 @@ def create_app() -> App:
         """Bild-Vorschau auf der Link-Seite. Nur echte Rasterbilder (kein SVG),
         nur mit gueltiger Freischaltung; der erste Abruf zaehlt als der Download
         dieser Freischaltung - Ansehen ist ja schon Herunterladen."""
+        read_only = request.method == "HEAD"
         g = _session(request, token)
         n = _small_int(idx)
         if not g or n is None:
@@ -360,8 +364,9 @@ def create_app() -> App:
         ctype = _preview_type(meta["name"]) if meta else None
         if (not meta or not ctype or meta["size"] > PREVIEW_MAX or not os.path.isfile(path)
                 or request.headers.get("range")
-                or not _claim(link, nonce)
-                or not db.grant_preview(nonce, n, meta["size"], meta["size"] * PREVIEW_VIEWS)):
+                or not _claim(link, nonce, read_only=read_only)
+                or not db.grant_preview(nonce, n, meta["size"], meta["size"] * PREVIEW_VIEWS,
+                                        read_only=read_only)):
             return Response(status_code=404)
         return FileResponse(path, media_type=ctype, filename=meta["name"], content_disposition_type="inline",
                             headers={"Cache-Control": "private, no-store",
@@ -369,21 +374,23 @@ def create_app() -> App:
 
     @app.get("/s/{token}/zip")
     def link_zip(request, token):
+        read_only = request.method == "HEAD"
         g = _session(request, token)
         if not g:
             return _invalid(request)
         link, nonce = g
         files = [f for f in db.link_files(link["id"]) if os.path.isfile(links.file_path(link["id"], f["idx"]))]
         # "Alle als ZIP" nur mit frischer Freischaltung - sonst waere es ein zweiter Download.
-        if not files or db.grant_has_files(nonce) or not _claim(link, nonce):
+        if not files or db.grant_has_files(nonce) or not _claim(link, nonce, read_only=read_only):
             return _invalid(request)
         for f in files:
-            db.grant_take_file(nonce, f["idx"], f["size"])
+            db.grant_take_file(nonce, f["idx"], f["size"], read_only=read_only)
         name = (link["note"] or "selffile").strip()[:40] or "selffile"
         name = security.clean_filename(name.replace(" ", "-") + ".zip") or "selffile.zip"
-        return StreamingResponse(_zip_stream(link["id"], files), media_type="application/zip",
-                                 headers={"Content-Disposition": f'attachment; filename="{name}"',
-                                          "Cache-Control": "private, no-store"})
+        headers = {"Content-Disposition": f'attachment; filename="{name}"',
+                   "Cache-Control": "private, no-store"}
+        stream = iter(()) if read_only else _zip_stream(link["id"], files)
+        return StreamingResponse(stream, media_type="application/zip", headers=headers)
 
     @app.get_head("/{share}/{filename}")
     def get_file(request, share, filename):
