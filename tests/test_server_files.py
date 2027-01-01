@@ -232,3 +232,23 @@ def test_real_server_many_aborts_then_complete(admin_client, server_dir):
     finally:
         srv.should_exit = True
         t.join(5)
+
+
+def test_backslash_names_cannot_escape_on_windows_unzip():
+    assert server_files.safe_zip_name("o/..\\..\\boese.bat") == "o/.._.._boese.bat"
+
+
+def test_link_for_one_file_opens_nothing_else(admin_client, https_client, server_dir):
+    """Wer Link UND Passwort hat, kommt trotzdem nur an genau diese Datei."""
+    make_zip(server_dir / "erlaubt.zip", 10)
+    (server_dir / "privat").mkdir()
+    (server_dir / "privat" / "geheim.txt").write_bytes(b"GEHEIM-INHALT")
+    link, pw = shared(admin_client, "erlaubt.zip", max="0")
+    base = f"/s/{link['token']}"
+    _open_link(https_client, link["token"], pw)
+    for tail in ("/f/1", "/f/-1", "/f/../privat/geheim.txt", "/f/%2e%2e%2fprivat%2fgeheim.txt", "/f/0/../../privat",
+                 "/f/0?path=privat/geheim.txt", "/p/0", "/zip", "/f/privat%2fgeheim.txt", "/f/0%00"):
+        r = https_client.get(base + tail)
+        assert b"GEHEIM-INHALT" not in r.content, tail
+    for path in ("/server/privat/geheim.txt", "/privat/geheim.txt", "/links/server?p=privat", "/_static/../privat/geheim.txt"):
+        assert b"GEHEIM" not in https_client.get(path).content and b"geheim.txt" not in https_client.get(path).content

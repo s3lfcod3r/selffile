@@ -4,6 +4,10 @@ Newest version first. / Neueste Version zuerst.
 
 ---
 
+## 0.8.1 · Jan 2027 🔒
+- 🇬🇧 Hardening: file names containing a backslash are neutralised when SelfFile packs a folder, so unpacking on Windows can never leave the target folder. More escape tests for share links.
+- 🇩🇪 Härtung: Dateinamen mit Backslash werden beim Packen eines Ordners entschärft, damit das Entpacken unter Windows nie aus dem Zielordner führen kann. Mehr Ausbruchs-Tests für Teilen-Links.
+
 ## 0.8.0 · Jan 2027
 - 🇬🇧 **Share from the server:** pick a file or folder that already lies on your server – nothing is uploaded or copied, and the files always stay in place. A finished ZIP is sent as it is (any size, resumable for up to 7 days); small folders and files are packed as ZIP during the download (up to `PACK_LIMIT_MB`, default 5 GB). Mount the folder read-only to `/server`. Resuming now counts the bytes really sent, so large downloads survive several interruptions.
 - 🇩🇪 **Vom Server teilen:** Datei oder Ordner auswählen, die schon auf dem Server liegen – nichts wird hochgeladen oder kopiert, und die Dateien bleiben immer liegen. Eine fertige ZIP geht unverändert raus (beliebig groß, bis zu 7 Tage fortsetzbar); kleine Ordner und Dateien werden beim Herunterladen als ZIP gepackt (bis `PACK_LIMIT_MB`, Standard 5 GB). Den Ordner nur lesend auf `/server` einbinden. Beim Fortsetzen zählen jetzt die wirklich gesendeten Daten, damit große Downloads mehrere Abbrüche überstehen.

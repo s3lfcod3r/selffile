@@ -94,6 +94,12 @@ def _raise(err: OSError):
     raise err
 
 
+def safe_zip_name(name: str) -> str:
+    """Unter Linux ist "\\" ein normales Zeichen, beim Entpacken unter Windows
+    aber ein Ordner-Trenner: "..\\..\\x" koennte aus dem Zielordner fuehren."""
+    return name.replace("\\", "_")
+
+
 def pack_entries(path: str) -> list[tuple[str, str]]:
     """(Name im ZIP, Pfad) aller Dateien. Wirft ShareError, wenn die Auswahl
     leer, nicht lesbar oder zu gross zum Packen ist - lieber gar kein Link als
@@ -118,6 +124,7 @@ def pack_entries(path: str) -> list[tuple[str, str]]:
             raise ShareError("links.srv_err_path") from None
     if not found:
         raise ShareError("links.srv_empty")
+    found = [(safe_zip_name(name), full) for name, full in found]
     if not all(os.access(full, os.R_OK) for _n, full in found):
         raise ShareError("links.srv_err_path")
     if total_size(found) > pack_limit():
