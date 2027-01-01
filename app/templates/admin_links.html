@@ -27,30 +27,7 @@
       </div>
       <div class="newlink-opts">
         <span class="step-label wide-col"><span class="step-n">2</span> {{ t('links.step2') }}</span>
-        <div class="stack">
-          <label class="label" for="lv">{{ t('links.valid') }}</label>
-          <select class="field" id="lv" name="valid">
-            {% for v in ['1h', '1d', '7d', '30d', 'inf'] %}
-            <option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="stack">
-          <label class="label" for="lm">{{ t('links.max') }}</label>
-          <select class="field" id="lm" name="max">
-            {% for v in ['1', '5', '0'] %}
-            <option value="{{ v }}" {{ 'selected' if v == default_max }}>{{ t('links.m_' ~ v) }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="stack">
-          <label class="label" for="ln">{{ t('links.note') }}</label>
-          <input class="field" id="ln" name="note" maxlength="80" placeholder="{{ t('links.note_ph') }}">
-        </div>
-        <div class="stack">
-          <label class="label" for="lp">{{ t('links.own_pw') }}</label>
-          <input class="field mono" id="lp" name="password" minlength="6" maxlength="128" autocomplete="off" placeholder="{{ t('links.own_pw_ph') }}">
-        </div>
+        {% include "_link_opts.html" %}
         <div class="wide-col">
           <span class="step-label"><span class="step-n">3</span> {{ t('links.step3') }}</span>
           <div class="progress" hidden><div class="bar"></div><span class="mono small pct">0 %</span></div>
@@ -58,6 +35,13 @@
         </div>
       </div>
     </form>
+    <div class="srv-entry">
+      <div>
+        <strong>{{ t('links.srv_title') }}</strong>
+        <p class="hint">{{ t('links.srv_intro', gb=pack_gb) if has_server else t('links.srv_off') }}</p>
+      </div>
+      {% if has_server %}<a class="btn" href="/links/server">{{ t('links.srv_button') }}</a>{% endif %}
+    </div>
   </section>
 
   <!-- Aktive Links -->
@@ -74,6 +58,7 @@
           <div class="dim small mono">{{ l.files | length }} {{ t('adm.files') }} · {{ fmt_size(l.row.size) }}</div>
         </div>
         <div class="lc-chips">
+          {% if l.row.src %}<span class="pill ok" title="{{ l.row.src }}">{{ t('links.srv_badge') }}</span>{% endif %}
           {% if l.locked %}<span class="pill none" title="{{ t('links.locked_hint') }}">{{ t('links.locked') }}</span>
           {% elif not l.usable %}<span class="pill none">{{ t('links.ended') }}</span>{% endif %}
           <span class="chip mono" title="{{ t('links.expires') }}">⏱ {{ t('links.forever') if l.row.expires_at >= forever else fmt_time(l.row.expires_at) }}</span>

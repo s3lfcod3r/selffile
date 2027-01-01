@@ -5,11 +5,12 @@ import shutil
 import sqlite3
 import time
 import uuid
+from urllib.parse import quote
 
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, Response
 
-from . import config, db, links, pairing, security, web
+from . import config, db, links, pairing, security, server_files, web
 from .admin_auth import admin_session, back, ctx, read_form
 
 MAX_DEVICES = 5  # pro Freund
@@ -101,6 +102,10 @@ def _id(value) -> int | None:
     return int(v) if v.isascii() and v.isdigit() and len(v) <= 9 else None
 
 
+def _pack_gb() -> str:
+    return f"{config.PACK_LIMIT_MB / 1024:g}"
+
+
 LINK_PW_MIN = 6
 
 
@@ -113,6 +118,25 @@ def _link_pw_ok(pw: str) -> bool:
 def _length_ok(request) -> bool:
     length = request.headers.get("content-length")
     return bool(length and length.isascii() and length.isdigit())
+
+
+async def _new_link(form) -> tuple[int | None, str]:
+    """Link mit den Angaben aus dem Formular anlegen (noch ohne Inhalt).
+    Rueckgabe (id, notiz); id None = eigenes Passwort ungueltig."""
+    valid = str(form.get("valid", ""))
+    valid = valid if valid in links.VALIDITY else links.default_valid()
+    max_dl = links.MAX_DL.get(str(form.get("max", "")), links.MAX_DL[links.default_max()])
+    note = str(form.get("note", "")).strip()[:80]
+    own = str(form.get("password", "")).strip()
+    if own and not _link_pw_ok(own):
+        return None, note
+    password = own or security.generate_password()
+    # Eigene (merkbare) Passwoerter langsam hashen, Zufallspasswoerter schnell.
+    pw_hash = (await run_in_threadpool(security.hash_password_limited, password) if own
+               else security.hash_device_secret(password))
+    link_id = db.create_link(links.new_token(), "", 0, pw_hash, note,
+                             links.expires_for(valid, int(time.time())), max_dl, security.seal(password))
+    return link_id, note
 
 
 # --- Seiten ------------------------------------------------------------------
@@ -491,6 +515,7 @@ def register(app) -> None:
         c = ctx(request, "links")
         c.update({"links": rows, "new_id": _id(request.query_params.get("new")),
                   "max_mb": links.max_upload_mb(), "max_files": links.MAX_FILES,
+                  "has_server": server_files.available(), "pack_gb": _pack_gb(),
                   "default_valid": links.default_valid(), "default_max": links.default_max(),
                   "has_url": config.PUBLIC_URL.startswith("https://")})
         return web.render(request, "admin_links.html", c)
@@ -509,20 +534,9 @@ def register(app) -> None:
             return back("/links", "links.err_file")
         if len(items) > links.MAX_FILES:
             return back("/links", "links.err_count")
-        valid = str(form.get("valid", ""))
-        valid = valid if valid in links.VALIDITY else links.default_valid()
-        max_dl = links.MAX_DL.get(str(form.get("max", "")), links.MAX_DL[links.default_max()])
-        note = str(form.get("note", "")).strip()[:80]
-        own = str(form.get("password", "")).strip()
-        if own and not _link_pw_ok(own):
+        link_id, note = await _new_link(form)
+        if link_id is None:
             return back("/links", "links.err_pw")
-        password = own or security.generate_password()
-        # Eigene (merkbare) Passwoerter langsam hashen, Zufallspasswoerter schnell.
-        pw_hash = (await run_in_threadpool(security.hash_password_limited, password) if own
-                   else security.hash_device_secret(password))
-        token = links.new_token()
-        link_id = db.create_link(token, "", 0, pw_hash, note,
-                                 links.expires_for(valid, int(time.time())), max_dl, security.seal(password))
         target = links.link_dir(link_id)
         saved, error = await _save_uploads(items, target, lambda i, _f: links.file_path(link_id, i),
                                            links.max_upload_mb() * 1024 * 1024)
@@ -534,6 +548,48 @@ def register(app) -> None:
         title = saved[0][0] if len(saved) == 1 else f"{saved[0][0]} +{len(saved) - 1}"
         db.set_link_meta(link_id, title, sum(sz for _n, sz in saved))
         db.log_event("link_created", note or title)
+        return back("/links", f"links.ok&new={link_id}")
+
+    # --- Vom Server teilen (ohne Hochladen) ---
+
+    def _server_url(rel: str) -> str:
+        return f"/links/server?p={quote(rel)}" if rel else "/links/server"
+
+    @app.get("/links/server")
+    def server_page(request):
+        if not guard(request):
+            return back("/")
+        rel = request.query_params.get("p", "")
+        entries = server_files.list_dir(rel)
+        if entries is None:
+            return back("/links" if not rel else "/links/server", "links.srv_err_path")
+        parts = rel.split("/") if rel else []
+        c = ctx(request, "links")
+        c.update({"rel": rel, "entries": entries, "pack_gb": _pack_gb(),
+                  "crumbs": [{"name": p, "rel": "/".join(parts[:i + 1])} for i, p in enumerate(parts)],
+                  "default_valid": links.default_valid(), "default_max": links.default_max(),
+                  "has_url": config.PUBLIC_URL.startswith("https://")})
+        return web.render(request, "admin_server.html", c)
+
+    @app.post("/links/server")
+    async def server_link_create(request):
+        if not guard(request):
+            return back("/")
+        form, err = await read_form(request, "/links/server")
+        if err:
+            return err
+        rel, here = str(form.get("path", "")), _server_url(str(form.get("dir", "")))
+        try:
+            kind, name, size = await run_in_threadpool(server_files.inspect, rel)
+        except server_files.ShareError as e:
+            return back(here, e.key)
+        link_id, note = await _new_link(form)
+        if link_id is None:
+            return back(here, "links.err_pw")
+        db.set_link_source(link_id, rel, kind)
+        db.add_link_file(link_id, 0, name, size)
+        db.set_link_meta(link_id, name, size)
+        db.log_event("link_created", note or name)
         return back("/links", f"links.ok&new={link_id}")
 
     @app.post("/links/{link_id}/password")

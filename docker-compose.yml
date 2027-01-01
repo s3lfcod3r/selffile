@@ -10,6 +10,8 @@ services:
       TRUSTED_PROXIES: ""          # IP of your reverse proxy, e.g. 192.0.2.10
     volumes:
       - ./data:/data
+      # optional: share files that are already on the server (read-only)
+      # - /path/to/share:/server:ro
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m

@@ -1,0 +1,25 @@
+{# Gueltigkeit, Anzahl, Notiz, Passwort - fuer Hochladen und "Vom Server" #}
+        <div class="stack">
+          <label class="label" for="lv">{{ t('links.valid') }}</label>
+          <select class="field" id="lv" name="valid">
+            {% for v in ['1h', '1d', '7d', '30d', 'inf'] %}
+            <option value="{{ v }}" {{ 'selected' if v == default_valid }}>{{ t('links.v_' ~ v) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="stack">
+          <label class="label" for="lm">{{ t('links.max') }}</label>
+          <select class="field" id="lm" name="max">
+            {% for v in ['1', '5', '0'] %}
+            <option value="{{ v }}" {{ 'selected' if v == default_max }}>{{ t('links.m_' ~ v) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="stack">
+          <label class="label" for="ln">{{ t('links.note') }}</label>
+          <input class="field" id="ln" name="note" maxlength="80" placeholder="{{ t('links.note_ph') }}">
+        </div>
+        <div class="stack">
+          <label class="label" for="lp">{{ t('links.own_pw') }}</label>
+          <input class="field mono" id="lp" name="password" minlength="6" maxlength="128" autocomplete="off" placeholder="{{ t('links.own_pw_ph') }}">
+        </div>

@@ -6,7 +6,7 @@
 *Ein kleiner, gehärteter Datei-Server zum Teilen mit Freunden — ein Login pro Freund, Teilen-Links, die sich selbst löschen.*
 
 [![Build](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/s3lfcod3r/selffile/actions/workflows/docker-publish.yml)
-![Version](https://img.shields.io/badge/version-0.7.1-33A78C)
+![Version](https://img.shields.io/badge/version-0.8.0-33A78C)
 ![License](https://img.shields.io/badge/license-MIT-8A9CAA)
 ![Backend](https://img.shields.io/badge/backend-Starlette-1F7763)
 ![Web](https://img.shields.io/badge/web-Jinja2%20%2B%20vanilla%20JS-43D3AD)
@@ -51,7 +51,8 @@ Part of the **Self** family (SelfStore, SelfMailer, SelfDashboard …) — same 
 - **Link + password** for **up to 20 files**, valid **1 hour to 30 days or permanently**, **once, 5× or unlimited** downloads; the recipient downloads single files or **all as one ZIP**, and **sees pictures as previews** right on the page.
 - Strong random password by default — or **your own** (min. 6 characters), changeable any time.
 - **Upload limit and link defaults** are set in the admin page (Settings), not only via environment variables.
-- Expired or used-up links **delete their file automatically**; revoke any link at any time.
+- **Share from the server:** share something that already lies on your server without uploading it. A finished ZIP is sent as it is — any size, resumable for 7 days; small folders are packed during the download. Your files always stay in place.
+- Expired or used-up links **delete their uploaded file automatically**; revoke any link at any time.
 
 **📲 SelfStore source**
 - A folder with a `catalog.json` and APKs works as a **private SelfStore source**.
@@ -136,6 +137,7 @@ Environment variables (no prefix).
 | `PUBLIC_URL` | ✅ for links/pairing | – | Public https address, e.g. `https://files.example.com` |
 | `TRUSTED_PROXIES` | recommended | – | IP/network of your reverse proxy — only it may set `X-Forwarded-For` |
 | `MAX_UPLOAD_MB` | – | `2048` | Start value for the largest upload — can be changed later under *Settings* |
+| `PACK_LIMIT_MB` | – | `5120` | *Share from the server*: largest folder/file SelfFile packs itself (finished ZIPs have no limit). Mount the folder read-only to `/server` |
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Lockout against password guessing |
 | `ADMIN_HOSTS` | – | – | Extra host names allowed for the admin page (default: IP addresses only) |
 | `ADMIN_ALLOW_PUBLIC` | – | – | `1` = admin page also answers non-private addresses (not recommended) |
@@ -246,7 +248,8 @@ Teil der **Self**-Familie (SelfStore, SelfMailer, SelfDashboard …) — gleiche
 - **Link + Passwort** für **bis zu 20 Dateien**, gültig **1 Stunde bis 30 Tage oder dauerhaft**, **1×, 5× oder unbegrenzt** herunterladbar; der Empfänger lädt einzeln oder **alles als ein ZIP** und **sieht Bilder direkt als Vorschau**.
 - Standardmäßig ein starkes Zufallspasswort — oder **dein eigenes** (mind. 6 Zeichen), jederzeit änderbar.
 - **Upload-Grenze und Link-Vorgaben** stellst du in der Verwaltung ein (Einstellungen), nicht nur per Umgebungsvariable.
-- Abgelaufene oder aufgebrauchte Links **löschen ihre Datei automatisch**; jeder Link lässt sich jederzeit zurückziehen.
+- **Vom Server teilen:** etwas teilen, das schon auf dem Server liegt, ohne es hochzuladen. Eine fertige ZIP geht unverändert raus — beliebig groß, 7 Tage fortsetzbar; kleine Ordner werden beim Herunterladen gepackt. Deine Dateien bleiben immer liegen.
+- Abgelaufene oder aufgebrauchte Links **löschen ihre hochgeladene Datei automatisch**; jeder Link lässt sich jederzeit zurückziehen.
 
 **📲 SelfStore-Quelle**
 - Ein Ordner mit `catalog.json` und APKs funktioniert als **private SelfStore-Quelle**.
@@ -331,6 +334,7 @@ Umgebungsvariablen (ohne Präfix).
 | `PUBLIC_URL` | ✅ für Links/Pairing | – | Öffentliche https-Adresse, z. B. `https://files.example.com` |
 | `TRUSTED_PROXIES` | empfohlen | – | IP/Netz deines Reverse-Proxys — nur er darf `X-Forwarded-For` setzen |
 | `MAX_UPLOAD_MB` | – | `2048` | Startwert für den größten Upload — später unter *Einstellungen* änderbar |
+| `PACK_LIMIT_MB` | – | `5120` | *Vom Server teilen*: größter Ordner/größte Datei, die SelfFile selbst packt (fertige ZIPs ohne Grenze). Ordner nur lesend auf `/server` einbinden |
 | `FAIL_LIMIT` / `FAIL_WINDOW_MINUTES` / `LOCK_MINUTES` | – | `10` / `10` / `15` | Sperre gegen Passwort-Raten |
 | `ADMIN_HOSTS` | – | – | Zusätzliche Hostnamen für die Verwaltung (Standard: nur IP-Adressen) |
 | `ADMIN_ALLOW_PUBLIC` | – | – | `1` = Verwaltung antwortet auch nicht-privaten Adressen (nicht empfohlen) |

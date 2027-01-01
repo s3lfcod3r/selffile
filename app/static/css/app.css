@@ -201,3 +201,13 @@ a.stat:hover { text-decoration: none; border-color: var(--self-teal); }
 .thumb:hover { border-color: var(--self-teal); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .lc-change summary { cursor: pointer; color: var(--self-text-2); }
+
+/* --- Vom Server teilen --- */
+.srv-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--self-line); }
+.srv-entry > div { flex: 1 1 320px; }
+.srv-crumbs { margin: 10px 0; overflow-wrap: anywhere; }
+.srv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow-y: auto; }
+.srv-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 48px; padding: 6px 12px; border: 1px solid var(--self-line); border-radius: var(--self-radius-sm); background: var(--self-bg-2); }
+.srv-list li:has(input:checked) { border-color: var(--self-teal); }
+.srv-list label { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.srv-list .is-off label { opacity: .55; cursor: not-allowed; }

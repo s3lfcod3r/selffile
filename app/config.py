@@ -3,7 +3,7 @@ import ipaddress
 import os
 
 APP_NAME = "SelfFile"
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 FILES_DIR = os.path.join(DATA_DIR, "files")
@@ -51,6 +51,12 @@ TIMEZONE = os.environ.get("TZ_NAME", os.environ.get("TZ", "Europe/Berlin"))
 
 # Groesste Datei, die hochgeladen werden darf (MB).
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "2048"))
+
+# Ordner auf dem Server, aus dem sich ohne Hochladen teilen laesst (nur lesend
+# einbinden). Fertige ZIPs gehen direkt raus, alles andere packt SelfFile beim
+# Herunterladen - aber nur bis PACK_LIMIT_MB, weil das nicht fortsetzbar ist.
+SERVER_DIR = os.environ.get("SERVER_DIR", "/server")
+PACK_LIMIT_MB = int(os.environ.get("PACK_LIMIT_MB", "5120"))
 
 # Schutz gegen Passwort-Raten: so viele Fehlversuche pro Adresse im Fenster,
 # danach Sperre fuer LOCK_MINUTES.

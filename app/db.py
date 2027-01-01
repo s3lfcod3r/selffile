@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS links (
   downloads INTEGER NOT NULL DEFAULT 0,
   failures INTEGER NOT NULL DEFAULT 0,
   last_claim_at INTEGER NOT NULL DEFAULT 0,
-  pw_sealed TEXT
+  pw_sealed TEXT,
+  src TEXT,        -- Pfad unter SERVER_DIR (NULL = hochgeladene Dateien)
+  src_kind TEXT    -- zip = direkt ausliefern, pack = beim Herunterladen packen
 );
 -- Eine Freischaltung (Passwort richtig) = hoechstens EIN gezaehlter Download.
 -- Fortsetzen/Teilabrufe derselben Freischaltung zaehlen nicht erneut, eine
@@ -160,6 +162,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE links ADD COLUMN last_claim_at INTEGER NOT NULL DEFAULT 0")
     if "pw_sealed" not in link_cols:
         conn.execute("ALTER TABLE links ADD COLUMN pw_sealed TEXT")
+    if "src" not in link_cols:
+        conn.execute("ALTER TABLE links ADD COLUMN src TEXT")
+    if "src_kind" not in link_cols:
+        conn.execute("ALTER TABLE links ADD COLUMN src_kind TEXT")
     have = {r[1] for r in conn.execute("PRAGMA table_info(admin)")}
     for col, decl in _ADMIN_COLUMNS.items():
         if col not in have:
@@ -336,6 +342,10 @@ def get_link_by_token(token: str):
     return rows[0] if rows else None
 
 
+def set_link_source(link_id: int, src: str, kind: str) -> None:
+    x("UPDATE links SET src = ?, src_kind = ? WHERE id = ?", (src, kind, link_id))
+
+
 def set_link_password(link_id: int, pw_hash: str, pw_sealed: str) -> None:
     x("UPDATE links SET pw_hash = ?, pw_sealed = ?, failures = 0 WHERE id = ?", (pw_hash, pw_sealed, link_id))
 
@@ -385,6 +395,31 @@ def grant_add_served(nonce: str, idx: int, nbytes: int, cap: int, read_only: boo
 
 
 PREVIEW_OFFSET = 1_000_000  # eigener Zaehler fuer Vorschauen in grant_files
+
+
+def grant_take_start(nonce: str, idx: int, limit: int, read_only: bool = False) -> bool:
+    """Start eines gepackten Downloads zaehlen (served = Anzahl Starts)."""
+    with _lock:
+        c = connect()
+        if read_only:
+            row = c.execute("SELECT served FROM grant_files WHERE nonce = ? AND idx = ?", (nonce, idx)).fetchone()
+            return not row or row["served"] < limit
+        c.execute("INSERT OR IGNORE INTO grant_files (nonce, idx, served) VALUES (?, ?, 0)", (nonce, idx))
+        cur = c.execute("UPDATE grant_files SET served = served + 1 WHERE nonce = ? AND idx = ? AND served < ?",
+                        (nonce, idx, limit))
+        return cur.rowcount == 1
+
+
+def grant_refund(nonce: str, idx: int, nbytes: int) -> None:
+    """Reservierte, aber nicht gesendete Bytes zurueckgeben."""
+    with _lock:
+        connect().execute("UPDATE grant_files SET served = MAX(0, served - ?) WHERE nonce = ? AND idx = ?",
+                          (nbytes, nonce, idx))
+
+
+def grant_room(nonce: str, idx: int, nbytes: int, cap: int) -> bool:
+    """Datei mit dieser Freischaltung begonnen und noch Platz fuer nbytes?"""
+    return grant_add_served(nonce, idx, nbytes, cap, read_only=True)
 
 
 def grant_preview(nonce: str, idx: int, nbytes: int, cap: int, read_only: bool = False) -> bool:
@@ -486,8 +521,12 @@ def use_grant(nonce: str, link_id: int, max_age: int, resume: bool = False, read
             raise
 
 
-def prune_grants(max_age: int) -> None:
-    x("DELETE FROM link_grants WHERE created_at < ?", (int(time.time()) - max_age,))
+def prune_grants(max_age: int, max_age_zip: int) -> None:
+    """Alte Freischaltungen loeschen; fertige ZIPs vom Server duerfen laenger
+    fortgesetzt werden."""
+    now = int(time.time())
+    x("DELETE FROM link_grants WHERE created_at < ? AND (created_at < ? OR link_id NOT IN "
+      "(SELECT id FROM links WHERE src_kind = 'zip'))", (now - max_age, now - max_age_zip))
 
 
 def note_link_failure(link_id: int) -> None:

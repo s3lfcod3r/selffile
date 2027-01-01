@@ -42,6 +42,7 @@
       <a class="btn btn-primary wide" href="/s/{{ token }}/zip">{{ t('links.zip_all', size=fmt_size(total)) }}</a>
       <p class="hint">{{ t('links.zip_hint') }}</p>
       {% endif %}
+      {% if resumable %}<p class="hint">{{ t('links.srv_resume') }}</p>{% endif %}
       <p class="hint mono">{{ t('links.forever') if expires >= forever else t('links.until', t=fmt_time(expires)) }}{% if left is not none %} · {{ t('links.left', n=left) }}{% endif %}</p>
     {% endif %}
     <div class="auth-foot">{% include "_lang.html" %}</div>

@@ -13,8 +13,8 @@ gleich zur 7-Tage-Sperre fuehren. Gegen Raten schuetzt die eigene Sperre
 import mimetypes
 import os
 import time
-
 import zipfile
+from urllib.parse import quote
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -22,7 +22,7 @@ from starlette.responses import (FileResponse, JSONResponse, PlainTextResponse, 
                                  StreamingResponse)
 from starlette.staticfiles import StaticFiles
 
-from . import config, db, gate, links, security, web
+from . import config, db, gate, links, security, server_files, web
 from .micro import App
 
 COOKIE = "sf_session"
@@ -247,7 +247,6 @@ def create_app() -> App:
     # --- Teilen-Links (vor der Ordner-Route registrieren!) -------------------
 
     LINK_COOKIE = "sf_link"
-    LINK_SESSION = 60 * 60
 
     def _link_or_none(token: str):
         if not token or len(token) > 64:
@@ -264,7 +263,8 @@ def create_app() -> App:
             f["preview"] = bool(_preview_type(f["name"])) and f["size"] <= PREVIEW_MAX
         left = (link["max_downloads"] - link["downloads"]) if link["max_downloads"] else None
         return {"state": "ready", "token": token, "files": files, "total": sum(f["size"] for f in files),
-                "expires": link["expires_at"], "left": left}
+                "expires": link["expires_at"], "left": left,
+                "resumable": link["src_kind"] == server_files.ZIP}
 
     @app.get("/s/{token}")
     def link_page(request, token):
@@ -290,13 +290,14 @@ def create_app() -> App:
                                                           "error": "login.error"}, status=403)
         security.refund(ip)
         nonce = links.new_grant(link["id"])
+        max_age = links.grant_age(link)
         db.log_event("link_opened", link["note"] or link["filename"])
         resp = web.render(request, "link_page.html", _ready_ctx(link, token))
         resp.set_cookie(LINK_COOKIE,
-                        security.make_session("link", link["id"], f'{link["pw_hash"]}:{nonce}', LINK_SESSION),
-                        max_age=LINK_SESSION, httponly=True, samesite="strict",
+                        security.make_session("link", link["id"], f'{link["pw_hash"]}:{nonce}', max_age),
+                        max_age=max_age, httponly=True, samesite="strict",
                         secure=_is_https(request), path=f"/s/{token}")
-        resp.set_cookie(LINK_COOKIE + "_n", nonce, max_age=LINK_SESSION, httponly=True, samesite="strict",
+        resp.set_cookie(LINK_COOKIE + "_n", nonce, max_age=max_age, httponly=True, samesite="strict",
                         secure=_is_https(request), path=f"/s/{token}")
         return resp
 
@@ -316,7 +317,7 @@ def create_app() -> App:
 
     def _claim(link, nonce, read_only: bool = False) -> bool:
         # Erster Abruf dieser Freischaltung zaehlt als EIN Download (atomar).
-        return db.use_grant(nonce, link["id"], links.GRANT_MAX_AGE, resume=True, read_only=read_only)
+        return db.use_grant(nonce, link["id"], links.grant_age(link), resume=True, read_only=read_only)
 
     @app.get("/s/{token}/f/{idx}")
     def link_file(request, token, idx):
@@ -327,26 +328,49 @@ def create_app() -> App:
             return _invalid(request)
         link, nonce = g
         meta = next((f for f in db.link_files(link["id"]) if f["idx"] == n), None)
-        path = links.file_path(link["id"], n) if meta else None
-        if not meta or not os.path.isfile(path):
+        path = links.source_path(link, n) if meta else None
+        if path and link["src_kind"] == server_files.PACK:
+            return _packed(request, link, nonce, meta, path, read_only)
+        if not path or not os.path.isfile(path):
             return _invalid(request)
         size = os.path.getsize(path)
+        cap = size * 3 // 2 + 1
         rng = request.headers.get("range")
         if rng:
             # Fortsetzen: nur eine Spanne, nur fuer mit DIESER Freischaltung schon
             # begonnene Dateien, insgesamt hoechstens ~1,5x die Dateigroesse.
             want = _range_len(rng, size)
-            if want is None or not db.grant_add_served(
-                    nonce, n, want, size * 3 // 2 + 1, read_only=read_only):
+            if want is None or not db.grant_room(nonce, n, want, cap):
                 return _invalid(request)
         else:
             # Kompletter Download: erst jetzt zaehlen, pro Freischaltung und Datei genau einmal.
             if not _claim(link, nonce, read_only=read_only) or not db.grant_take_file(
-                    nonce, n, size, read_only=read_only):
+                    nonce, n, read_only=read_only):
                 return _invalid(request)
         ctype, _ = _content_type(meta["name"])
-        return FileResponse(path, media_type=ctype, filename=meta["name"], content_disposition_type="attachment",
-                            headers={"Cache-Control": "private, no-store"})
+        resp = MeteredFileResponse(path, media_type=ctype, filename=meta["name"],
+                                   content_disposition_type="attachment",
+                                   headers={"Cache-Control": "private, no-store"})
+        resp.meter = (nonce, n, cap)
+        return resp
+
+    def _packed(request, link, nonce, meta, path, read_only):
+        """Ordner/Datei vom Server beim Herunterladen packen. Nicht fortsetzbar,
+        dafuer darf dieselbe Freischaltung bei einem Abbruch neu anfangen."""
+        if request.headers.get("range"):
+            return _invalid(request)
+        try:
+            entries = server_files.pack_entries(path)
+        except server_files.ShareError:
+            return _invalid(request)
+        if not _claim(link, nonce, read_only=read_only) or not db.grant_take_start(
+                nonce, meta["idx"], PACK_STARTS, read_only=read_only):
+            return _invalid(request)
+        # Stream-Name wie bei FileResponse: Umlaute per RFC 5987.
+        headers = {"Content-Disposition": f"attachment; filename*=utf-8''{quote(meta['name'])}",
+                   "Cache-Control": "private, no-store"}
+        stream = iter(()) if read_only else _zip_stream(entries)
+        return StreamingResponse(stream, media_type="application/zip", headers=headers)
 
     @app.get("/s/{token}/p/{idx}")
     def link_preview(request, token, idx):
@@ -389,7 +413,8 @@ def create_app() -> App:
         name = security.clean_filename(name.replace(" ", "-") + ".zip") or "selffile.zip"
         headers = {"Content-Disposition": f'attachment; filename="{name}"',
                    "Cache-Control": "private, no-store"}
-        stream = iter(()) if read_only else _zip_stream(link["id"], files)
+        stream = iter(()) if read_only else _zip_stream(
+            [(f["name"], links.file_path(link["id"], f["idx"])) for f in files])
         return StreamingResponse(stream, media_type="application/zip", headers=headers)
 
     @app.get_head("/{share}/{filename}")
@@ -424,6 +449,7 @@ def create_app() -> App:
 
 
 PREVIEW_MAX = 25 * 1024 * 1024  # groessere Bilder nur als Download
+PACK_STARTS = 3  # so oft darf eine Freischaltung einen gepackten Download neu beginnen
 PREVIEW_VIEWS = 3  # so oft darf ein Bild pro Freischaltung als Vorschau geladen werden
 _PREVIEW_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
                   ".gif": "image/gif", ".avif": "image/avif"}
@@ -460,6 +486,42 @@ def _range_len(header: str, size: int):
     return min(end, size - 1) - start + 1
 
 
+class MeteredFileResponse(FileResponse):
+    """Zaehlt die wirklich gesendeten Bytes auf die Freischaltung.
+
+    Gezaehlt wird, was rausgeht, nicht was angefragt wurde: Wer bei 20 von
+    200 GB abbricht, hat 20 GB verbraucht und darf den Rest in Ruhe holen. In
+    Schritten vorab reservieren haelt die Obergrenze auch bei parallelen
+    Abrufen ein, ohne fuer jeden Block in die Datenbank zu schreiben."""
+    chunk_size = 256 * 1024
+    STEP = 16 * 1024 * 1024
+    meter: tuple[str, int, int]
+
+    async def __call__(self, scope, receive, send):
+        nonce, idx, cap = self.meter
+        held = 0
+
+        async def metered(message):
+            nonlocal held
+            n = len(message.get("body", b""))
+            if n > held:
+                need = n - held
+                for want in (max(self.STEP, need), need):
+                    if await run_in_threadpool(db.grant_add_served, nonce, idx, want, cap):
+                        held += want
+                        break
+                else:
+                    raise RuntimeError("Teilen-Link: Obergrenze der Freischaltung erreicht")
+            await send(message)
+            held -= n
+
+        try:
+            await super().__call__(scope, receive, metered)
+        finally:
+            if held:
+                db.grant_refund(nonce, idx, held)
+
+
 class _Sink:
     """Puffer fuer zipfile beim Streamen (kein Zwischenspeichern auf Platte)."""
 
@@ -484,20 +546,21 @@ class _Sink:
         return out
 
 
-def _zip_stream(link_id: int, files):
+def _zip_stream(entries):
     """ZIP ohne Kompression (spart CPU, Fotos/Videos sind eh komprimiert)."""
     sink = _Sink()
     with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
         used = set()
-        for f in files:
-            name = f["name"]
+        for name, path in entries:
+            # Kaputt kodierte Dateinamen duerfen den Download nicht abbrechen.
+            name = name.encode("utf-8", "replace").decode("utf-8")
             base, ext = os.path.splitext(name)
             n = 1
             while name in used:
                 n += 1
                 name = f"{base} ({n}){ext}"
             used.add(name)
-            with open(links.file_path(link_id, f["idx"]), "rb") as src, zf.open(name, "w", force_zip64=True) as dst:
+            with open(path, "rb") as src, zf.open(name, "w", force_zip64=True) as dst:
                 while chunk := src.read(1024 * 1024):
                     dst.write(chunk)
                     data = sink.take()

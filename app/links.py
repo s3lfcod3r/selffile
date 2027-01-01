@@ -5,6 +5,8 @@ Download-Grenze. Danach wird die Datei automatisch geloescht.
 - Passwort: von SelfFile erzeugt (~80 Bit), nur als gesalzener Hash gespeichert
   und nur beim Erstellen einmal angezeigt.
 - Dateien liegen getrennt von den Freunde-Ordnern unter /data/links/<id>/.
+- Oder der Link zeigt auf etwas, das schon auf dem Server liegt (links.src,
+  server_files.py): dann verschwindet spaeter nur der Link, nie die Datei.
 """
 import os
 import secrets
@@ -12,7 +14,7 @@ import shutil
 import threading
 import time
 
-from . import config, db, security
+from . import config, db, security, server_files
 
 VALIDITY = {"1h": 3600, "1d": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "inf": None}
 FOREVER = 253402300799  # 31.12.9999 - "dauerhaft, bis du ihn zurueckziehst"
@@ -27,6 +29,7 @@ MAX_DL = {"1": 1, "5": 5, "0": 0}  # 0 = unbegrenzt bis zum Ablauf
 # (sonst koennte jeder, der die Adresse kennt, die Datei loeschen lassen).
 LINK_FAIL_LIMIT = 20
 GRANT_MAX_AGE = 60 * 60     # eine Freischaltung erlaubt 1 Stunde lang Fortsetzen
+RESUME_MAX_AGE = 7 * 86400  # fertige ZIP vom Server: Hunderte GB duerfen Tage dauern
 DONE_GRACE = 60 * 60        # aufgebrauchter Link: Datei erst nach 1 Stunde loeschen (laufender Download)
 UPLOAD_GRACE = 6 * 60 * 60  # Eintrag ohne Datei: so lange gilt er als "Upload laeuft noch"
 
@@ -52,7 +55,21 @@ def file_path(link_id: int, idx: int) -> str:
     return os.path.join(link_dir(link_id), str(int(idx)))
 
 
+def grant_age(link) -> int:
+    """So lange (Sekunden) darf mit einer Freischaltung fortgesetzt werden."""
+    return RESUME_MAX_AGE if link["src_kind"] == server_files.ZIP else GRANT_MAX_AGE
+
+
+def source_path(link, idx: int) -> str | None:
+    """Pfad der Datei zum Ausliefern - hochgeladen oder vom Server."""
+    if link["src"]:
+        return server_files.resolve(link["src"]) if idx == 0 else None
+    return file_path(link["id"], idx)
+
+
 def has_files(link) -> bool:
+    if link["src"]:
+        return source_path(link, 0) is not None
     return any(os.path.isfile(file_path(link["id"], f["idx"])) for f in db.link_files(link["id"]))
 
 
@@ -87,12 +104,13 @@ def is_locked(link, now: float | None = None) -> bool:
 def is_dead(link, now: float) -> bool:
     """Darf samt Datei geloescht werden? Mit Schonfrist, damit ein gerade
     laufender letzter Download oder ein laufender Upload nicht abreisst."""
-    if not has_files(link):
+    # Server-Datei gerade nicht da (z. B. Platte aus)? Kein Grund, den Link zu loeschen.
+    if not link["src"] and not has_files(link):
         return link["created_at"] < now - UPLOAD_GRACE
     if link["expires_at"] <= now - 60:
         return True
     if link["max_downloads"] and link["downloads"] >= link["max_downloads"]:
-        return link["last_claim_at"] < now - DONE_GRACE
+        return link["last_claim_at"] < now - max(DONE_GRACE, grant_age(link))
     return False
 
 
@@ -114,7 +132,7 @@ def cleanup(now: float | None = None) -> int:
                 remove(link["id"])
                 db.log_event("link_expired", link["note"] or link["filename"])
                 removed += 1
-        db.prune_grants(GRANT_MAX_AGE)
+        db.prune_grants(GRANT_MAX_AGE, RESUME_MAX_AGE)
         if os.path.isdir(links_dir()):
             for name in os.listdir(links_dir()):
                 full = os.path.join(links_dir(), name)

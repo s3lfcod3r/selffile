@@ -24,6 +24,7 @@ PENDING_MAX_AGE = 300
 
 # Erlaubte Meldungen (?msg=...) - alles andere wird ignoriert.
 MSG_KEYS = {
+    "links.srv_err_path", "links.srv_err_zip", "links.srv_too_big", "links.srv_empty",
     "adm.done", "adm.err_name", "adm.err_exists", "adm.err_file", "adm.err_too_big", "adm.pw_mismatch",
     "adm.pw_min", "adm.err_current", "adm.bad_request", "adm.saved",
     "pair.ok", "pair.err_code", "pair.err_send", "pair.err_folder", "pair.err_url", "pair.err_devices",

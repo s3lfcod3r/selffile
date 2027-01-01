@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ app_name }} – {{ t('links.srv_title') }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+<main class="wrap page">
+  {% if msg %}<div class="notice bad" role="alert">{{ t(msg) }}</div>{% endif %}
+
+  <section class="hero hero-compact">
+    <h1>{{ t('links.srv_title') }}</h1>
+    <p>{{ t('links.srv_intro', gb=pack_gb) }}</p>
+  </section>
+
+  <form method="post" action="/links/server" class="panel-card block">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="dir" value="{{ rel }}">
+    {% if not has_url %}<div class="notice bad">{{ t('pair.err_url') }}</div>{% endif %}
+    <span class="step-label"><span class="step-n">1</span> {{ t('links.srv_button') }}</span>
+    <nav class="srv-crumbs mono small" aria-label="{{ t('nav.folders') }}">
+      <a href="/links/server">Server</a>{% for c in crumbs %} / <a href="/links/server?p={{ c.rel | urlencode }}">{{ c.name }}</a>{% endfor %}
+    </nav>
+    {% if not entries %}<div class="empty">{{ t('links.srv_empty') }}</div>{% endif %}
+    <ul class="srv-list">
+      {% for e in entries %}
+      <li class="{{ 'is-off' if e.too_big }}">
+        <input type="radio" name="path" id="e{{ loop.index }}" value="{{ e.rel }}" required {{ 'disabled' if e.too_big }}>
+        <label for="e{{ loop.index }}">{{ '📁' if e.is_dir else ('🗜' if e.direct else '📄') }} {{ e.name }}</label>
+        <span class="dim small">{{ t('links.srv_too_big') if e.too_big else (t('links.srv_direct') if e.direct else t('links.srv_packed')) }}</span>
+        {% if e.is_dir %}<a class="btn btn-small" href="/links/server?p={{ e.rel | urlencode }}" aria-label="{{ t('links.srv_open') }}: {{ e.name }}">{{ t('links.srv_open') }}</a>
+        {% else %}<span class="mono dim small">{{ fmt_size(e.size) }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="newlink-opts top-gap">
+      <span class="step-label wide-col"><span class="step-n">2</span> {{ t('links.step2') }}</span>
+      {% include "_link_opts.html" %}
+      <div class="wide-col">
+        <span class="step-label"><span class="step-n">3</span> {{ t('links.step3') }}</span>
+        <button class="btn btn-primary" type="submit" {{ 'disabled' if not has_url or not entries }}>{{ t('links.create') }}</button>
+      </div>
+    </div>
+  </form>
+</main>
+{% endblock %}
